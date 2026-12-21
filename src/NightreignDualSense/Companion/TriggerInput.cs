@@ -17,7 +17,7 @@ internal sealed record InputTarget(int Index, Connection Connection, int Model, 
 
 internal readonly record struct InputTargetResult(InputIssue Issue, InputTarget? Target = null);
 
-internal readonly record struct TriggerAxes(byte Left, byte Right)
+internal readonly record struct TriggerAxes(byte Left, byte Right, bool Triangle = false)
 {
     public static string State(byte position) => position <= TriggerScheduler.ReleasedMax ? "Released" : "Pressed";
 
@@ -63,8 +63,8 @@ internal static class DualSenseReports
         if (report.Length != InputLength(transport))
             return null;
         if (transport == Connection.Usb)
-            return report[0] == 0x01 ? new TriggerAxes(report[5], report[6]) : null;
-        return report[0] == 0x31 && CheckCrc(report, 0xA1) ? new TriggerAxes(report[6], report[7]) : null;
+            return report[0] == 0x01 ? new TriggerAxes(report[5], report[6], (report[8] & 0x80) != 0) : null;
+        return report[0] == 0x31 && CheckCrc(report, 0xA1) ? new TriggerAxes(report[6], report[7], (report[9] & 0x80) != 0) : null;
     }
 
     private static bool CheckCrc(ReadOnlySpan<byte> report, byte seed)

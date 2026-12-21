@@ -9,7 +9,9 @@ internal sealed class CompanionFrames
     {
         if (decision.State != DecisionState.Active || !control.Foreground || control.Gameplay != GameplayState.Active)
             throw new InvalidOperationException("An active frame requires a valid companion decision and control state.");
-        var pulses = decision.Cues?.Select(cue => CueTuning.Pulse(cue, 0, decision.Triggers.StaffCharge))
+        var pulses = decision.Cues?.Select(cue =>
+            cue is CueKind.TotemRoar or CueKind.TotemRise or CueKind.Gather or CueKind.Chant or CueKind.Pages
+                && decision.Envelope is { } pulse ? pulse : CueTuning.Pulse(cue, 0, decision.Triggers.StaffCharge))
             .OrderByDescending(pulse => pulse.Priority).Take(ProducerFrame.MaxPulses)
             .Select(pulse => pulse with { Id = ++pulseId }).ToArray() ?? [];
 

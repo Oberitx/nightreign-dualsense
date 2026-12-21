@@ -4,15 +4,24 @@ namespace NightreignDualSense.Telemetry;
 
 internal sealed record ModuleProbeLayout(uint Slot, uint Owner, VtableDefinition Type);
 internal sealed record ActionModules(ModuleProbeLayout HitStop, ModuleProbeLayout Magic,
-    ModuleProbeLayout TimeAct, ModuleProbeLayout SwordArts);
+    ModuleProbeLayout TimeAct, ModuleProbeLayout SwordArts, ModuleProbeLayout Skill);
 internal sealed record ActionTraceLayout(RequestsLayout Requests, ModuleProbeLayout Flags, ModuleProbeLayout ThrowCounter,
     ActionModules? Modules = null, bool ExtendedRequests = false,
-    ModuleProbeLayout? Magic = null, ModuleProbeLayout? SwordArts = null);
+    ModuleProbeLayout? Magic = null, ModuleProbeLayout? SwordArts = null, ModuleProbeLayout? Skill = null);
 
 internal sealed record RequestContextReading(Evidence Evidence, int? Selector, int? EntryCount, string? MaskHex, string? Reason);
 internal sealed record ExtendedRequestsReading(Evidence Evidence, string? Mask30Hex, byte? Gate158, RequestContextReading? Context,
     string? Reason, string? PrevHeldMaskHex = null, string? ReleaseMaskHex = null,
-    float? HoldR1Sec = null, float? HoldR2Sec = null, float? HoldL1Sec = null, float? HoldL2Sec = null);
+    float? HoldR1Sec = null, float? HoldR2Sec = null, float? HoldL1Sec = null, float? HoldL2Sec = null,
+    float? HoldTriSec = null, float? HoldSkillSec = null, float? HoldUltSec = null);
+
+internal sealed record HeroReading(Evidence Evidence, byte? HeroId, string? Reason);
+internal sealed record SkillReading(Evidence Evidence, int? ParamId = null, float? UltCurrent = null,
+    float? UltMax = null, float? UltTickAccum = null, float? UltPercent = null, bool? UltReady = null,
+    byte? SkillChargesCur = null, byte? SkillChargesMax = null, byte? SkillChargesBase = null,
+    float? SkillCdElapsed = null, float? SkillCdMax = null, float? SkillCdBase = null,
+    float? SkillRemainingCdSec = null, bool? SkillReady = null, string? Flags30Hex = null,
+    string? Flags31Hex = null, string? Reason = null);
 internal sealed record ActionFlagsReading(Evidence Evidence, byte? RouteByte10, string? Mask58Hex, string? Reason,
     string? Flags30Hex = null);
 internal sealed record HitStopReading(Evidence Evidence, float? RemainingSeconds, float? TotalSeconds, float? TimeScale,
@@ -31,11 +40,11 @@ internal sealed record ActionCandidatesReading(ExtendedRequestsReading Requests,
     ThrowCounterReading ThrowCounter, FlaskReading Flask, BoltLoadingReading BoltLoading, AnimationEndReading AnimationEnd,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MappedDetails>? Failures = null,
     HitStopReading? HitStop = null, MagicStateReading? MagicState = null, TimeActReading? TimeAct = null,
-    SwordArtsReading? SwordArts = null);
+    SwordArtsReading? SwordArts = null, HeroReading? Hero = null, SkillReading? Skill = null);
 
 internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage image, Evidence grade)
 {
-    private readonly bool extended = image.ActionTrace?.Layout.Modules is not null;
+    private readonly bool extended = image.ActionTrace?.Layout is { Modules: not null } or { Skill: not null };
     private const uint RequestGate = 0x158;
     private const int ContextEntrySize = 16;
     private const int MaxContextEntries = 64;
@@ -53,13 +62,16 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
         var layout = trace.Layout;
         var modules = layout.Modules;
         var magic = layout.Magic ?? modules?.Magic;
+        var skill = layout.Skill ?? modules?.Skill;
         var arts = layout.SwordArts ?? modules?.SwordArts;
         return new(ReadRequests(player, bag, layout.Requests), ReadFlags(player, bag, layout.Flags),
             ReadThrowCounter(player, bag, layout.ThrowCounter), flask, bolts, animation,
             HitStop: modules is null ? null : ReadHitStop(player, bag, modules.HitStop),
             MagicState: magic is null ? null : ReadMagic(player, bag, magic),
             TimeAct: modules is null ? null : ReadTimeAct(player, bag, modules.TimeAct),
-            SwordArts: arts is null ? null : ReadSwordArts(player, bag, arts));
+            SwordArts: arts is null ? null : ReadSwordArts(player, bag, arts),
+            Hero: skill is null ? null : ReadHero(player),
+            Skill: skill is null ? null : ReadSkill(player, bag, skill));
 
         ActionCandidatesReading Rejected(string reason, IReadOnlyList<MappedDetails>? details = null) =>
             new(UnknownRequests(reason), new(Evidence.Unknown, null, null, reason),
@@ -140,11 +152,15 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
             context = new(Evidence.Unknown, first.Selector, null, null, "requestContextUnstable");
 
         // Invalid hold timers must not suppress the independent masks or context.
-        if (input != confirmInput || input is not { } stable)
+        if (input is not { } stable || confirmInput is not { } check
+            || stable.PrevHeld != check.PrevHeld || stable.Release != check.Release)
             return new(grade, Hex(first.Mask30), first.Gate, context, null);
-        var holds = stable.Holds;
+        var holds = stable.Holds == check.Holds ? stable.Holds : null;
         return new(grade, Hex(first.Mask30), first.Gate, context, null, Hex(stable.PrevHeld), Hex(stable.Release),
-            holds?.R1, holds?.R2, holds?.L1, holds?.L2);
+            holds?.R1, holds?.R2, holds?.L1, holds?.L2,
+            StableTimer(stable.Tri, check.Tri), StableTimer(stable.Skill, check.Skill), StableTimer(stable.Ult, check.Ult));
+
+        static float? StableTimer(float? a, float? b) => a == b && a is float seconds && HoldTimes.InRange(seconds) ? a : null;
     }
 
     private bool ReadRequestState(ulong module, uint selfOffset, out RequestState state, out RequestInput? input)
@@ -160,7 +176,9 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
         {
             var timers = raw[(0xb8 - (int)start)..];
             var values = new HoldTimes(Float(timers, 0), Float(timers, 4), Float(timers, 8), Float(timers, 12));
-            input = new(Le.U64(raw, 0), Le.U64(raw, 0x10), values.Valid ? values : null);
+            input = new(Le.U64(raw, 0), Le.U64(raw, 0x10), values.Valid ? values : null,
+                extended ? Float(timers, 0x10) : null, extended ? Float(timers, 0x40) : null,
+                extended ? Float(timers, 0x44) : null);
         }
         state = new(Le.U64(raw, (int)(selfOffset - start)), Le.U64(raw, 0x30 - (int)start), raw[^1],
             Le.I32(raw, 0x98 - (int)start), Le.U64(raw, 0x60 - (int)start),
@@ -249,6 +267,59 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
         return bytes.SequenceEqual(confirm) ? null : "candidateFieldsUnstable";
     }
 
+    private HeroReading ReadHero(ulong player)
+    {
+        if (image.Profile.Layout.Equipment is not { } layout)
+            return new(Evidence.Unknown, null, "heroLayoutMissing");
+
+        bool Bind(out ulong data) =>
+            memory.HeapPointer(player, layout.PlayerDataPointer, out data) == TelemetryIssue.None && data != 0
+            && memory.ObjectType(data, layout.PlayerDataType) == TelemetryIssue.None;
+
+        if (!Bind(out ulong data))
+            return new(Evidence.Unknown, null, "heroDataUnverified");
+        // The aligned word ends with the HeroId byte at +0xc7.
+        Span<byte> first = stackalloc byte[4];
+        Span<byte> second = stackalloc byte[4];
+        if (memory.Field(data, 0xc4, first, 4) != TelemetryIssue.None
+            || memory.Field(data, 0xc4, second, 4) != TelemetryIssue.None)
+            return new(Evidence.Unknown, null, "heroReadFailed");
+        if (!Bind(out ulong current) || current != data || first[3] != second[3])
+            return new(Evidence.Unknown, null, "heroUnstable");
+        return first[3] switch
+        {
+            0 => new(grade, 0, "heroUnselected"),
+            <= 10 => new(grade, first[3], null),
+            _ => new(Evidence.Unknown, null, "heroIdInvalid")
+        };
+    }
+
+    private SkillReading ReadSkill(ulong player, ulong bag, ModuleProbeLayout layout)
+    {
+        Span<byte> data = stackalloc byte[0x22];
+        if (ReadStable(player, bag, layout, 0x10, data) is string reason)
+            return new(Evidence.Unknown, Reason: reason);
+
+        int param = Le.I32(data, 0);
+        float ult = Float(data, 4), max = Float(data, 8), tick = Float(data, 12);
+        byte charges = data[0x10], limit = data[0x11], baseline = data[0x12];
+        float elapsed = Float(data, 0x14), cd = Float(data, 0x18), baseCd = Float(data, 0x1c);
+        byte flags = data[0x20];
+        if (param < -1 || !Valid(max, 100000) || !Valid(ult, max) || !float.IsFinite(tick)
+            || charges > 99 || limit > 99 || baseline > 99
+            || !Valid(cd, 120) || !Valid(baseCd, 120) || !Valid(elapsed, Math.Max(cd, 120)))
+            return new(Evidence.Unknown, Reason: "skillValuesInvalid");
+
+        bool freeSkill = (flags & 1) != 0, freeUlt = (flags & 2) != 0;
+        float percent = freeUlt ? 100f : max > 0 ? Math.Clamp(ult / max * 100f, 0f, 100f) : 0f;
+        float remaining = freeSkill || charges >= limit ? 0f : Math.Max(0f, cd - elapsed);
+        return new(grade, param, ult, max, tick, percent, freeUlt || (max > 0 && ult >= max),
+            charges, limit, baseline, elapsed, cd, baseCd, remaining, freeSkill || charges > 0,
+            $"0x{flags:x2}", $"0x{data[0x21]:x2}");
+
+        static bool Valid(float value, float upper) => float.IsFinite(value) && value >= 0 && value <= upper;
+    }
+
     private HitStopReading ReadHitStop(ulong player, ulong bag, ModuleProbeLayout layout)
     {
         Span<byte> data = stackalloc byte[0x1a];
@@ -321,12 +392,13 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
     private readonly record struct RequestState(ulong Self, ulong Mask30, byte Gate, int Selector,
         ulong Begin, ulong End, ulong Capacity);
 
-    private readonly record struct RequestInput(ulong PrevHeld, ulong Release, HoldTimes? Holds);
+    private readonly record struct RequestInput(ulong PrevHeld, ulong Release, HoldTimes? Holds,
+        float? Tri, float? Skill, float? Ult);
 
     private readonly record struct HoldTimes(float R1, float R2, float L1, float L2)
     {
         public bool Valid => InRange(R1) && InRange(R2) && InRange(L1) && InRange(L2);
         // Allow holds spanning a full 1800-second recording with room for a pre-existing hold.
-        private static bool InRange(float seconds) => float.IsFinite(seconds) && seconds is >= 0 and <= 3600;
+        public static bool InRange(float seconds) => float.IsFinite(seconds) && seconds is >= 0 and <= 3600;
     }
 }

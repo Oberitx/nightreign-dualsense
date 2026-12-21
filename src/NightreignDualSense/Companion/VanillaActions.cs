@@ -24,6 +24,8 @@ internal sealed class VanillaActions
     public bool ResetEffects { get; private set; }
     private long? artIdleSince;
     private bool artReleased;
+    public int? Selector { get; private set; }
+    public ulong? ActionBits { get; private set; }
     public bool? SwingActive { get; private set; }
     public bool SwordArtActive => phase is Phase.Art or Phase.Stance or Phase.Parry;
     private long? redCost;
@@ -80,7 +82,9 @@ internal sealed class VanillaActions
         else
             draw = bowRequest = released = null;
         ResetEffects = false;
-        SwingActive = Bits(flags) is ulong bits ? (bits & 0x1000) != 0 : null;
+        Selector = selector;
+        ActionBits = Bits(flags);
+        SwingActive = ActionBits is ulong bits ? (bits & 0x1000) != 0 : null;
         var arts = a?.SwordArts is { Evidence: Evidence.StaticCandidate, Reason: null } sa ? sa : null;
         bool depleted = arts?.InsufficientFp == true || vitals.Stamina.Current <= 0;
         if (depleted)
@@ -95,7 +99,7 @@ internal sealed class VanillaActions
         int damage = (previous?.Hp.Current ?? vitals.Hp.Current) - vitals.Hp.Current;
         bool cost = damage == 50 && now - redCost <= 35 * Ms && selector == 482045110;
         if (cost) redCost = null;
-        if (depleted || damage > 0 && !cost || (primary.GetValueOrDefault() & 0xC0080010UL) != 0)
+        if (depleted || damage > 0 && !cost || (primary.GetValueOrDefault() & 0xC00B0010UL) != 0)
             Stop();
         else
             Advance(plan, single, edge, game.Actions.RawRequests.RawStatus, request, selector, flags, a?.MagicState, arts, spent, now, cues);

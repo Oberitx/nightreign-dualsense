@@ -38,6 +38,16 @@ public sealed class TriggerInputTests
         Assert.Contains("pairing=Matched L2=12(Released) R2=13(Pressed)", summary);
         Assert.DoesNotContain(target.Target!.Identity, summary);
         Assert.DoesNotContain(Address, summary, StringComparison.OrdinalIgnoreCase);
+        long generation = session.Current.Stamp!.Value.Generation;
+        hid.Report[bluetooth ? 9 : 8] = 0x80;
+        if (bluetooth) new byte[] { 0x12, 0x3f, 0x50, 0xdf }.CopyTo(hid.Report, 74);
+        await session.ReadAsync(CancellationToken.None);
+        Assert.Equal(new TriggerAxes(12, 13, true), session.Current.Axes);
+        Assert.Equal(generation, session.Current.Stamp!.Value.Generation);
+        hid.Report = bluetooth ? BluetoothInput() : UsbInput(12, 13);
+        await session.ReadAsync(CancellationToken.None);
+        Assert.Equal(new TriggerAxes(12, 13), session.Current.Axes);
+        Assert.Equal(generation, session.Current.Stamp!.Value.Generation);
         Assert.Equal(1, hid.Opened);
     }
 

@@ -1,5 +1,19 @@
 # 黑夜君临 DualSense
 
+## 快速开始（免安装便携版）
+
+**仅限明确获准、离线且未启用 EAC 的环境。** 伴侣从外部只读采样，不注入 DLL，不改游戏内存。只读仍有风险，请自行确认授权。仅支持 Windows x64 原版 1.3.3.0。
+
+1. 从 [GitHub Releases](https://github.com/Oberitx/nightreign-dualsense/releases) 下载 v0.2.0 的 win-x64 便携包，完整解压。无需安装 .NET SDK。
+2. 连接 DualSense，先打开 [DSZ 0.4.28](https://github.com/MaximumFreak/dsz/releases/tag/v0.4.28)，启用 UDP 6969。旧版 DualSenseX 1.4.9 无法查询设备身份，推荐使用 DSZ。
+3. 双击 `启动-Start.cmd` 或 `NightreignDualSense.exe`。向导会查找游戏并校验文件，等待你自行启动游戏。多台手柄时按提示选序号。松开扳机，切回游戏。退出优先按 Ctrl+C，强制结束进程无法保证卸力。
+
+找不到文件时可拖入对应程序，选填的路径只保存在 `%LOCALAPPDATA%\NightreignDualSense\nightreign-dualsense.json`。版本或指纹不符会停止连接。请勿分享个人配置。
+
+**v0.2.0** 支持 40 类武器、特大武器震动扳机、P2 蓄力法术与 L2 战技。近战跟随 b12 挥砍发力帧，支持双持多段 L1。全部 10 位渡夜者分别适配 △+L2 技艺与 △+R2 绝招。挥空也会触发，尚未识别真实命中顿帧。蓝牙与 USB 的逐档对比、冷却拒发及部分特殊绝招仍待补测。
+
+本项目开放伴侣源码与合成测试。便携包自带 .NET 运行时，不含游戏、第三方手柄后端或个人记录。
+
 > **非官方粉丝项目，与 FromSoftware、Bandai Namco、Sony Interactive Entertainment 无关。仅限明确获准、离线且未启用 EAC 的环境。** 对游戏仅从外部使用 `ReadProcessMemory` 只读采样，不注入 DLL，不修改游戏内存。只读访问也不保证符合游戏条款或免受处罚。请自行确认授权并承担使用风险。
 
 仅支持 Windows x64 原版 NIGHTREIGN 1.3.3.0。[装备对照和验证边界](docs/vanilla.md)
@@ -15,9 +29,11 @@
 
 **待补采**　包括特大档在内的全部档位仍需分别对比蓝牙 PCM 和 USB 双马达的实际听感与手感。空蓝（`insufficientFp`）、无战技盾透传、红法术自损及真实战斗掉血与耗体仍需补采。
 
-**尚未支持**的功能包括基于 `CSChrHitStopModule` 的真击中顿帧反馈，以及仍在调研的渡夜者技艺（△+L2）与绝招（△+R2）。
+渡夜者技艺（△+L2）和绝招（△+R2）已按两轮实采适配全部 10 名渡夜者。仍需补测关闭无限技艺后的 b16 冷却拒发、绝招槽自然升至 100% 的瞬间，以及送葬者的免费绝招和强化恍惚。HID △ 只预选扳机，未就绪时卸力，增力仍需松指。游戏请求位 16/17 负责识别动作，技艺由扣层或对应动作确认，绝招由 ActionFlag +0x58 的 b59 上升沿确认。键鼠直绑也可触发震感。
 
-## 安装
+尚未支持基于 `CSChrHitStopModule` 的真命中顿帧反馈。
+
+## 从源码构建
 
 安装 .NET SDK 8.0.425（win-x64）。离线测试无需手柄。实机伴侣请安装 [DSZ 0.4.28](https://github.com/MaximumFreak/dsz/releases/tag/v0.4.28)，连接 DualSense，在后端设置中启用 UDP 并确认监听 `127.0.0.1:6969`。仅做旧版台架测试也可安装 [免费 DualSenseX 1.4.9](https://github.com/Paliverse/DualSenseX)，开启同一 UDP 端口。一次只运行一个后端。
 
@@ -50,7 +66,7 @@ dotnet publish src/NightreignDualSense -c Release -r win-x64 --self-contained fa
 
 ### 可选的私有回放
 
-公开仓库不含 `captures/`。默认测试运行合成用例，跳过两组依赖私有日志的回放。仅在本地具备四份匹配日志时运行以下命令。不要强制添加日志，可用 `git check-ignore captures/example.jsonl` 核对忽略规则。
+公开仓库不含私人日志。默认测试运行合成用例，跳过四项依赖私有日志的回放。仅在本地具备匹配日志时运行以下命令。不要强制添加日志。
 
 ~~~powershell
 $env:NIGHTREIGN_REPLAY_CAPTURES = '1'
@@ -177,7 +193,7 @@ P2 通过触媒、按键组合、动作族与扣蓝识别施法。确认长按 2
 
 同手参数行与持握通过检查后，按 `wepType` 自动匹配极轻、轻、中、重、特大五档近战武器，轻弓、普通弓、大弓，弩和弩炮，辉石法杖、圣印记，以及小、中、大盾。徒手、火把、弹药和未知类别保持 Normal。特殊动作模组可在 `Loadout.SpecialWeaponOverrides` 按基础行覆盖，当前为空。各子类验证范围见装备对照。匕首、刺剑、拳套和钩爪使用分段扳机 Weapon(2, 5, 2)。特大剑和特大武器使用 Vibration(6, 5, 60)，从第 6 区开始以振幅 5、60 Hz 震动。特大轻击和重击的蓝牙 PCM、USB 双马达脉冲分别持续 96 和 128 ms。具体扳机效果与动作证据见[大类配置](docs/vanilla.md#大类配置)。
 
-近战轻击、重击各有五档出招震感，按大类平均冲击力调节蓝牙 PCM 和 USB 双马达脉冲。徒手和火把用极轻档，软鞭待机阻力低但出招用重档。正耐力下按下普通 R1、R2 或近战 L1 后，等待 ActionFlag +0x58 的 b12（0x1000）上升沿发震。单手持握（OneHanded）时，副手 L1 按副手档位轻击，同类武器双持共同攻击复用同档重击（火把、徒手除外）。挥空也会触发，真命中仍需野外战斗补采 HitStop。
+近战轻击、重击各有五档出招震感，按大类平均冲击力调节蓝牙 PCM 和 USB 双马达脉冲。徒手和火把用极轻档，软鞭待机阻力低但出招用重档。正耐力下按下普通 R1、R2 或近战 L1 后，等待 ActionFlag +0x58 的 b12（0x1000）上升沿发震。同一 selector 的多段挥砍按各自冷却分别反馈。单手持握（OneHanded）时，副手 L1 按副手档位轻击，同类武器双持共同攻击复用同档重击（火把、徒手除外）。挥空也会触发，真命中仍需野外战斗补采 HitStop。
 
 ### 首次实机体验
 

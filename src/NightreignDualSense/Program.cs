@@ -161,7 +161,9 @@ internal static class Program
 
         try
         {
-            if (args.Length == 0 || args is ["--help"])
+            if (Portable.IsLaunch(args))
+                return await Portable.RunAsync();
+            if (args is ["--help"])
                 return Usage(0);
             if (args[0] == "preflight")
                 return await PreflightCommand.RunAsync(args[1..]);

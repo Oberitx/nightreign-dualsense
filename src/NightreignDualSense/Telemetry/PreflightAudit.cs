@@ -33,7 +33,9 @@ internal static class PreflightAudit
         var groups = new Dictionary<string, (int Count, long First, long Last)>();
         string[] hands = ["mainHand", "offHand"];
         string[] actions = ["requests", "actionFlags", "throwCounter", "flask", "mainBoltLoading", "offBoltLoading", "animationEnd",
-            "hitStop", "magicState", "timeAct", "swordArts"];
+            "hitStop", "magicState", "timeAct", "swordArts", "hero", "skill"];
+        string[] holds = ["holdTriSec", "holdSkillSec", "holdUltSec"];
+        var holdCounts = new int[holds.Length];
         var counts = new int[actions.Length];
         var present = new int[2];
         List<long> times = [], work = [];
@@ -131,6 +133,12 @@ internal static class PreflightAudit
                                 Group($"{site} {Token(f?["reason"])} slotObservation={Token(f?["slotObservation"])}");
                             }
                         var a = row["actionCandidates"];
+                        var requests = a?["requests"];
+                        if (Static(requests))
+                            for (int i = 0; i < holds.Length; i++)
+                                if (requests?[holds[i]] is JsonValue v && v.TryGetValue<float>(out var seconds)
+                                    && seconds is >= 0 and <= 3600)
+                                    holdCounts[i]++;
                         for (int i = 0; i < actions.Length; i++)
                         {
                             var field = i is 4 or 5 ? a?["boltLoading"]?[hands[i - 4]] : a?[actions[i]];
@@ -187,6 +195,8 @@ internal static class PreflightAudit
         }
         for (int i = 0; i < actions.Length; i++)
             Coverage(actions[i], counts[i]);
+        for (int i = 0; i < holds.Length; i++)
+            Coverage(holds[i], holdCounts[i]);
         foreach (var (key, g) in groups)
             log.AppendLine($"{key} count={g.Count} seq={g.First}..{g.Last}");
         if (!classified || !disk)

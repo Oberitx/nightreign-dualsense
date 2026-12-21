@@ -5,9 +5,9 @@ namespace NightreignDualSense.Companion;
 internal enum GameplayState { Unknown, Active, Menu, Paused }
 internal enum DecisionState { GameplayUnknown, Menu, Paused, FocusLost, TelemetryGap, Stale, VitalsUnknown, PlayerDead, Baseline, Active }
 internal readonly record struct ControlState(GameplayState Gameplay, bool Foreground, int? LeftInput = null,
-    int? RightInput = null, TriggerInputStamp? InputStamp = null);
+    int? RightInput = null, TriggerInputStamp? InputStamp = null, bool Triangle = false);
 internal readonly record struct CompanionDecision(DecisionState State, TriggerPlan Triggers = default, CueKind[]? Cues = null,
-    bool RequestsKnown = false, bool ResetEffects = false);
+    bool RequestsKnown = false, bool ResetEffects = false, PulseRequest? Envelope = null);
 
 internal sealed class CompanionPolicy(Evidence evidence, bool requireRelease = false)
 {
@@ -48,8 +48,8 @@ internal sealed class CompanionPolicy(Evidence evidence, bool requireRelease = f
         var triggers = loadout.Plan(evidence, game.Vitals.Stamina, game.Equipment.WeaponClasses);
         if (!contiguous)
             ResetEpisode();
-        bool changed = previousGear.HasValue && previousGear != loadout;
-        if (requireRelease && (loadout.Stance is null || changed &&
+        bool changed = previousGear.HasValue && (previousGear != loadout || cues.WeaponChanged(game.Equipment));
+        if (requireRelease && (loadout.Stance is null || changed && !cues.ExecutorStance(game) &&
             (control.LeftInput > TriggerScheduler.ReleasedMax || control.RightInput > TriggerScheduler.ReleasedMax)))
             ResetEpisode();
         bool ready = !requireRelease || InputReady(control, sampledAt, now);
@@ -61,11 +61,11 @@ internal sealed class CompanionPolicy(Evidence evidence, bool requireRelease = f
                 triggers with { Left = default, Right = default }, ResetEffects: true);
         }
         previousGear = loadout;
-        var detected = cues.Observe(game, loadout, ref triggers, sampledAt, contiguous, out bool requestsKnown);
+        var detected = cues.Observe(game, loadout, ref triggers, sampledAt, contiguous, control.Triangle, out bool requestsKnown);
         if (changed)
             triggers = triggers with { Left = default, Right = default };
         return new(contiguous ? DecisionState.Active : DecisionState.Baseline, triggers, detected, requestsKnown,
-            changed || !contiguous || cues.ResetEffects);
+            changed || !contiguous || cues.ResetEffects, cues.Envelope);
     }
 
     private CompanionDecision Suppress(DecisionState state)

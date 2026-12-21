@@ -29,12 +29,12 @@ public sealed class PhaseTwoTests
         }
     }
 
-    private static IEnumerable<(int Seq, long At, GameReading Game)> Samples()
+    private static IEnumerable<(int Seq, long At, GameReading Game)> Samples(string file = "roundtable-phase2-20261219-135738.jsonl")
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "NightreignDualSense.sln")))
             root = root.Parent;
-        string path = Path.Combine(root!.FullName, "captures", "roundtable-phase2-20261219-135738.jsonl");
+        string path = Path.Combine(root!.FullName, "captures", file);
         foreach (string line in File.ReadLines(path))
         {
             using var doc = JsonDocument.Parse(line);
@@ -174,7 +174,7 @@ public sealed class PhaseTwoTests
     [Fact]
     public void PairedL1CancelsBeforeSwing()
     {
-        foreach (var cause in new[] { "roll","hp","swap","shield","grip","timeout","gap","cast" })
+        foreach (var cause in new[] { "roll","hp","swap","shield","grip","timeout","gap","cast","skill","ultimate" })
         {
             var s = new MeleeSequence(3,3);
             s.Step();
@@ -188,6 +188,8 @@ public sealed class PhaseTwoTests
                 case "grip": s.Step(grip:HandStance.TwoHandedMain); break;
                 case "timeout": for (int i = 0; i < 74; i++) s.Step(); break;
                 case "gap": s.Step(swing:null,ms:60); break;
+                case "skill": s.Step(0x10000); break;
+                case "ultimate": s.Step(0x20000); break;
                 case "cast": s.Step(0x400004); break;
             }
             NoAttack(s.Step(swing:true));
@@ -274,6 +276,112 @@ public sealed class PhaseTwoTests
         Assert.Equal(expected, row.GetProperty("availableCues").EnumerateObject()
             .Where(p => p.Name.Contains("Attack")).Sum(p => p.Value.GetInt32()));
         Assert.Equal(0, row.GetProperty("output").GetProperty("triggerPackets").GetInt32());
+    }
+
+    [CaptureFact]
+    public void NightfarerRoundtableConfirmsOnlySuccessfulRequests()
+    {
+        var policy = new CompanionPolicy(Evidence.StaticCandidate);
+        var events = new List<(int Seq, CueKind Cue)>();
+        var heroes = new HashSet<byte>();
+        var segments = new List<(long Offset, CueKind Cue, int Duration)>();
+        long anchorTime = 0;
+        ulong previous = 0;
+        int cold = 0, empty = 0, main = 0, off = 0, triangle = 0;
+        foreach (var (seq, at, game) in Samples("p3-nightfarer-120-c81b74aa5ffb4052ab51ee0c75943b87.jsonl"))
+        {
+            var a = game.ActionCandidates!;
+            if (a.Hero?.HeroId is byte hero) heroes.Add(hero);
+            ulong mask = Convert.ToUInt64(game.Actions.RawRequests.PrimaryMaskHex, 16);
+            ulong rising = mask & ~previous;
+            previous = mask;
+            if ((rising & 0x10000) != 0 && a.Skill?.SkillReady == false) cold++;
+            if ((rising & 0x20000) != 0 && a.Skill?.UltReady == false) empty++;
+            if (rising == 0x40000000) main++;
+            if (rising == 0x80000000) off++;
+            if (rising == 0x10) triangle++;
+            var d = policy.Observe(Sample(game), Active, at, at);
+            if (seq is 23441 or 24566) anchorTime = at;
+            foreach (var cue in d.Cues ?? [])
+            {
+                if (cue is CueKind.TotemRoar or CueKind.TotemRise)
+                    segments.Add((at - anchorTime, cue, d.Envelope!.Value.DurationMs));
+                events.Add((seq, cue));
+            }
+        }
+
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 7 }, heroes.Order());
+        Assert.Equal((14, 10, 2, 6), (cold, empty, main, off));
+        Assert.True(triangle > 0);
+        int[] At(CueKind kind) => events.Where(e => e.Cue == kind).Select(e => e.Seq).ToArray();
+        Assert.Equal([6671, 7178, 7720], At(CueKind.Grapple));
+        Assert.Equal([11575], At(CueKind.Whirlwind));
+        Assert.Equal([15176, 16071], At(CueKind.Mark));
+        Assert.Equal([18519, 18963, 19993], At(CueKind.Restage));
+        Assert.Equal([22255, 23112], At(CueKind.Retaliate));
+        Assert.Equal([26284, 26734, 27226, 27543], At(CueKind.Cocktail));
+        Assert.Equal([8996, 9712], At(CueKind.Onslaught));
+        Assert.Equal([12399, 13327], At(CueKind.Wings));
+        Assert.Equal([16355, 17056], At(CueKind.SingleShot));
+        Assert.Equal([20286, 20828], At(CueKind.Finale));
+        Assert.All(segments, segment =>
+        {
+            bool roar = segment.Cue == CueKind.TotemRoar;
+            Assert.InRange(segment.Duration, 20, 160);
+            Assert.InRange(segment.Offset, (roar ? 1000 : 3000) * Ms,
+                ((roar ? 3000 : 4000) - segment.Duration) * Ms);
+        });
+        Assert.Equal([22413, 23249], At(CueKind.CounterBurst));
+        foreach (int anchor in new[] { 23441, 24566 })
+        {
+            Assert.Equal(12, At(CueKind.TotemRoar).Count(seq => seq >= anchor + 110 && seq < anchor + 350));
+            Assert.Equal(6, At(CueKind.TotemRise).Count(seq => seq >= anchor + 340 && seq < anchor + 470));
+        }
+        Assert.Empty(At(CueKind.NightSkill));
+        Assert.Empty(At(CueKind.NightUltimate));
+        Assert.DoesNotContain(events, e => e.Cue >= CueKind.Grapple &&
+            (e.Seq < 6642 || e.Seq is >= 20718 and < 20826));
+        Assert.Equal([174, 197, 232, 786, 809, 843, 1135, 1158, 1193],
+            At(CueKind.HeavyAttackVeryLight).Where(seq => seq < 1197));
+        Assert.Equal([3490, 3641, 3797, 4188], At(CueKind.LightAttackColossal));
+        Assert.DoesNotContain(events, e => e.Cue is >= CueKind.LightAttackVeryLight and <= CueKind.HeavyAttackColossal
+            && e.Seq > 4188 && e.Seq != 18462);
+        Assert.Single(At(CueKind.StaffCast));
+        Assert.Single(At(CueKind.NightTail));
+        Assert.Contains(12796, At(CueKind.NightRelease));
+        Assert.Contains(13727, At(CueKind.NightRelease));
+        Assert.Equal(2, At(CueKind.CounterBurst).Length);
+        Assert.Single(At(CueKind.WindBurst));
+        Assert.Contains(1543, At(CueKind.HeavyAttackVeryLight));
+        Assert.DoesNotContain(1300, At(CueKind.HeavyAttackVeryLight));
+    }
+
+    [Fact]
+    public void TriangleOnlyPreloadsAndCooldownUnloadsEvenWhenHeld()
+    {
+        var policy = new CompanionPolicy(Evidence.StaticCandidate, requireRelease: true);
+        var game = Frame();
+        var a = game.ActionCandidates!;
+        CompanionDecision Step(int ms, bool triangle, bool ready, int pressure = 0, byte hero = 1)
+        {
+            var next = game with { ActionCandidates = a with
+            {
+                Hero = new(Evidence.StaticCandidate, hero, null),
+                Skill = new(Evidence.StaticCandidate, SkillReady: ready, UltReady: ready)
+            } };
+            return policy.Observe(Sample(next), Active with
+                { Triangle = triangle, LeftInput = pressure, RightInput = pressure }, ms * Ms, ms * Ms);
+        }
+        for (int t = 0; t <= 100; t += 10) Step(t, false, true);
+        var armed = Step(110, true, true);
+        Assert.Null(armed.Cues);
+        Assert.Equal(TriggerSetting.Weapon(2, 4, 6), armed.Triggers.Left);
+        Assert.Equal(TriggerSetting.Weapon(3, 7, 4), armed.Triggers.Right);
+        var cold = Step(120, true, false, 200);
+        Assert.True(cold.Triggers.Left.IsNormal && cold.Triggers.Right.IsNormal);
+        Assert.Null(cold.Cues);
+        Assert.False(Step(130, false, true).ResetEffects);
+        Assert.True(Step(140, true, true, hero: 3).ResetEffects);
     }
 
     private static GameReading Frame(ulong mask = 0, int selector = 0, int held = 0, int cost = 0,
@@ -454,4 +562,265 @@ public sealed class PhaseTwoTests
         output.MarkSent(output.Pending(3 * Ms), 3 * Ms, 78);
         Assert.Null(output.Pending(82 * Ms).Pulse);
     }
+
+    private const ulong Ult = 1UL << 59;
+    private sealed class HeroRun(byte id)
+    {
+        private readonly Nightfarer detector = new();
+        public TriggerPlan Plan;
+        public PulseRequest? Envelope => detector.Envelope;
+
+        public CueKind[] Step(int ms, ulong mask = 0, int sel = 0, ulong flags = 0, float held = 0,
+            float gauge = 1000, int fp = 80, bool full = true)
+        {
+            var a = Frame().ActionCandidates!;
+            a = a with
+            {
+                Hero = new(Evidence.StaticCandidate, id, null),
+                Skill = new(Evidence.StaticCandidate, id == 4 ? 50310 : 49900 + id * 100,
+                    UltCurrent: gauge, SkillReady: true, UltReady: full, Flags30Hex: "0x01"),
+                Requests = a.Requests with { HoldSkillSec = held }
+            };
+            var result = new List<CueKind>();
+            var resistance = TriggerSetting.Resistance(2, 2);
+            Plan = new(resistance, resistance, default, default, true, true);
+            detector.Observe(a, mask, sel, flags, true, ms * Ms, ref Plan, result, fp);
+            return [.. result];
+        }
+    }
+
+    private static HeroRun Hero(byte id)
+    {
+        var h = new HeroRun(id);
+        Assert.Empty(h.Step(0));
+        return h;
+    }
+
+    [Fact]
+    public void GrappleWindAndRestage()
+    {
+        var h = Hero(1);
+        Assert.Equal([CueKind.Grapple], h.Step(10, 65536, 900500000));
+        Assert.Empty(h.Step(39));
+        Assert.Equal([CueKind.GrappleKick], h.Step(40));
+        Assert.Equal([CueKind.GrappleFollow], h.Step(145));
+        h = Hero(2);
+        var bow = TriggerSetting.Bow(2, 8, 6, 2);
+        Assert.Equal(bow, h.Plan.Left);
+        Assert.True(bow.SafeWhileHeld(bow));
+        Assert.False(bow.SafeWhileHeld(TriggerSetting.Resistance(2, 2)));
+        Assert.Equal([CueKind.Whirlwind], h.Step(10, 65536, 901510000));
+        Assert.Equal([CueKind.WindHoldLow], h.Step(160, held: .15f));
+        Assert.Equal([CueKind.WindHoldMid], h.Step(560, held: .55f));
+        Assert.Equal([CueKind.WindHoldHigh], h.Step(1110, held: 1.1f));
+        Assert.Equal(bow, h.Plan.Left);
+        Assert.Equal([CueKind.WindBurst], h.Step(1200));
+        Assert.Equal([CueKind.WindTail], h.Step(1335));
+        Assert.Equal([CueKind.Restage], Hero(4).Step(10, 65536));
+        Assert.Equal(14, CueTuning.Pulse(CueKind.Restage, 1).DurationMs);
+    }
+
+    [Fact]
+    public void IronEyeReference()
+    {
+        var h = Hero(3);
+        Assert.Equal(TriggerSetting.Resistance(2, 3), h.Plan.Left);
+        Assert.Equal(TriggerSetting.Bow(3, 7, 5, 4), h.Plan.Right);
+        Assert.Equal(new PulseRequest(1, PulsePriority.Action, 11, 21, 180, 22, 58, 39), CueTuning.Pulse(CueKind.Mark, 1));
+        Assert.Equal(new PulseRequest(1, PulsePriority.Impact, 19, 32, 125, 60, 88, 79), CueTuning.Pulse(CueKind.SingleShot, 1));
+        Assert.Equal(new PulseRequest(1, PulsePriority.Background, 8, 10, 112, 19, 26, 85), CueTuning.Pulse(CueKind.NightHold, 1));
+        Assert.Equal(new PulseRequest(1, PulsePriority.Impact, 30, 34, 65, 101, 87, 96), CueTuning.Pulse(CueKind.NightRelease, 1));
+    }
+
+    [Fact]
+    public void RaiderWaitsForAnimationAndTruncatesAtBothBoundaries()
+    {
+        var h = Hero(5);
+        Assert.Equal([CueKind.Retaliate], h.Step(10, 65536, 904541000, held: .2f));
+        Assert.Equal([CueKind.CounterBurst], h.Step(200, sel: 904541010, flags: 4096, held: 1.42f));
+        Assert.Empty(h.Step(210));
+        Assert.Empty(h.Step(300, 131072, flags: Ult));
+        Assert.Empty(h.Step(1620));
+        Assert.Empty(h.Step(1632, sel: 904640000, flags: Ult));
+        Assert.Empty(h.Step(2631, gauge: 0));
+        Assert.Equal([CueKind.TotemRoar], h.Step(2632));
+        Assert.Equal(70, h.Envelope?.Left);
+        Assert.Equal([CueKind.TotemRoar], h.Step(4552));
+        Assert.Equal(80, h.Envelope?.DurationMs);
+        Assert.Equal([CueKind.TotemRise], h.Step(4632));
+        Assert.Equal(100, h.Envelope?.Left);
+        Assert.Equal([CueKind.TotemRise], h.Step(5592));
+        Assert.Equal(40, h.Envelope?.DurationMs);
+        Assert.Empty(h.Step(5632));
+    }
+
+    [Fact]
+    public void RitualsMixingAndCoSetBit()
+    {
+        var h = Hero(6);
+        Assert.Equal([CueKind.Harp], h.Step(10, 65536, 905551000));
+        Assert.Equal([CueKind.Summon], h.Step(170));
+        Assert.Equal([CueKind.Gather], h.Step(300, 131072, flags: Ult));
+        Assert.Empty(h.Step(310));
+        Assert.Equal([CueKind.SoulBurst], h.Step(320, flags: Ult | 4096));
+        Assert.Equal([CueKind.SoulEcho], h.Step(480, gauge: 0));
+        h = Hero(7);
+        Assert.Equal([CueKind.Cocktail], h.Step(10, 65536, 906560000));
+        Assert.Equal([CueKind.Crystal], h.Step(50, sel: 906560005, fp: 90));
+        Assert.Equal([CueKind.MixHold], h.Step(350, 65536, 526045000, held: .3f));
+        Assert.Equal([CueKind.MixBurst], h.Step(500, sel: 526045010, flags: 16384, held: .4f));
+        Assert.Equal([CueKind.Chant], h.Step(600, 0x800020000, flags: Ult));
+        Assert.Equal([CueKind.BloodBurst], h.Step(650, flags: Ult | 131072));
+        Assert.Equal([CueKind.BloodWave], h.Step(830));
+        Assert.Equal([CueKind.BloodEcho], h.Step(980));
+    }
+
+    [Fact]
+    public void SustainedModesIgnoreDropouts()
+    {
+        var h = Hero(8);
+        const ulong beast = 1UL << 52;
+        Assert.Equal([CueKind.Transform], h.Step(10, 131072, flags: Ult | beast));
+        Assert.Empty(h.Step(900));
+        Assert.Equal([CueKind.Heartbeat], h.Step(910, flags: beast));
+        Assert.Equal([CueKind.HeartbeatEcho], h.Step(1050, flags: beast));
+        Assert.Equal([CueKind.Heartbeat], h.Step(1510, flags: beast, gauge: 99));
+        Assert.Empty(h.Step(1520));
+        Assert.Empty(h.Step(1620));
+        Assert.Equal([CueKind.GoldDust], h.Step(1621));
+        h = Hero(9);
+        Assert.Equal([CueKind.Lens], h.Step(10, 65536, 908581000));
+        Assert.Equal([CueKind.Scan], h.Step(20, flags: 3UL << 60));
+        Assert.Empty(h.Step(30));
+        Assert.Equal([CueKind.AnalyzeSelf], h.Step(40, sel: 908581020, flags: 1UL << 60));
+        Assert.Equal([CueKind.Pages], h.Step(500, 131072, flags: Ult));
+        Assert.Equal([CueKind.Communion], h.Step(600, gauge: 0));
+        Assert.Equal([CueKind.SilverEcho], h.Step(770));
+        h = Hero(10);
+        Assert.Equal([CueKind.Trance], h.Step(10, 65536, 909599005));
+        Assert.Empty(h.Step(20, sel: 909599000));
+        Assert.Equal([CueKind.Launch], h.Step(30, 131072, flags: Ult));
+        Assert.Equal([CueKind.Dash], h.Step(40, flags: 1UL << 62));
+        Assert.Empty(h.Step(50));
+        Assert.Empty(h.Step(60, flags: 1UL << 62));
+        h.Step(70);
+        Assert.Equal([CueKind.Hammer], h.Step(171));
+        Assert.Empty(Hero(10).Step(10, 131072, flags: Ult, full: false));
+    }
+
+
+    private static GameReading HeroGame(byte id, ulong mask = 0, int selector = 0, ulong flags = 0)
+    {
+        var game = Frame(mask, selector);
+        var a = game.ActionCandidates!;
+        return game with { ActionCandidates = a with
+        {
+            Hero = new(Evidence.StaticCandidate, id, null),
+            Skill = new(Evidence.StaticCandidate, SkillReady: true, UltReady: true),
+            ActionFlags = a.ActionFlags with { Mask58Hex = $"0x{flags:x16}" }
+        } };
+    }
+
+    [Fact]
+    public void ExecutorPreservesBothStanceTransitionsUnderPressure()
+    {
+        var policy = new CompanionPolicy(Evidence.StaticCandidate, true);
+        CompanionDecision Step(int ms, HandStance stance, ulong mask = 0, int selector = 0)
+        {
+            var g = HeroGame(8, mask, selector);
+            return policy.Observe(Sample(g with { Equipment = g.Equipment with { Stance = stance } }),
+                Active with { LeftInput = ms >= 110 ? 200 : 0 }, ms * Ms, ms * Ms);
+        }
+        const HandStance one = HandStance.OneHanded, two = HandStance.TwoHandedMain;
+        for (int t = 0; t <= 100; t += 10) Step(t, one);
+        Step(110, one, 65536);
+        Step(120, two);
+        Assert.Contains(CueKind.DrawBlade, Step(130, two, selector: 907571000).Cues!);
+        for (int t = 140; t < 400; t += 10) Step(t, two, selector: 907571000);
+        Step(400, two, 65536, 907571000);
+        Assert.Contains(CueKind.Sheathe, Step(410, one, selector: 907571010).Cues!);
+    }
+
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("focus")]
+    [InlineData("dead")]
+    [InlineData("hero")]
+    [InlineData("weapon")]
+    [InlineData("gap")]
+    public void TotemCancellation(string reason)
+    {
+        var policy = new CompanionPolicy(Evidence.StaticCandidate);
+        CompanionDecision Step(int ms)
+        {
+            var g = HeroGame(5, ms == 10 ? 131072UL : 0, ms > 0 ? 904640000 : 0, ms > 0 ? Ult : 0);
+            var control = Active;
+            if (ms == 1020)
+            {
+                if (reason == "menu") control = Active with { Gameplay = GameplayState.Menu };
+                if (reason == "focus") control = Active with { Foreground = false };
+                if (reason == "dead") g = g with { Vitals = g.Vitals with { Hp = new(0, 600, 600) } };
+                if (reason == "hero") g = HeroGame(1);
+                if (reason == "weapon") g = g with { Equipment = g.Equipment with { MainHandId = 110000 } };
+            }
+            var sample = Sample(g);
+            if (ms == 1020 && reason == "gap") sample = sample with { Values = null };
+            return policy.Observe(sample, control, ms * Ms, ms * Ms);
+        }
+        for (int t = 0; t < 1010; t += 10) Assert.Null(Step(t).Cues);
+        Assert.Contains(CueKind.TotemRoar, Step(1010).Cues!);
+        Assert.True(Step(1020).ResetEffects);
+        for (int t = 1030; t <= 4010; t += 10)
+            Assert.DoesNotContain(Step(t).Cues ?? [], cue => cue is CueKind.TotemRoar or CueKind.TotemRise);
+    }
+
+    [CaptureFact]
+    public void RemainingHeroesRequireConfirmedSkillAndReadyUltimate()
+    {
+        var policy = new CompanionPolicy(Evidence.StaticCandidate);
+        var events = new List<(int Seq, CueKind Cue)>();
+        var heroes = new HashSet<byte>();
+        var rejected = new List<int>();
+        ulong previous = 0;
+        foreach (var (seq, at, game) in Samples("p3-rest4-120-cbceea435cf04c8e8067d55aa1f1af0b.jsonl"))
+        {
+            var a = game.ActionCandidates!;
+            heroes.Add(a.Hero!.HeroId!.Value);
+            ulong mask = Convert.ToUInt64(game.Actions.RawRequests.PrimaryMaskHex, 16);
+            if ((mask & ~previous & 0x20000) != 0 && a.Skill?.UltReady == false) rejected.Add(seq);
+            previous = mask;
+            foreach (var cue in policy.Observe(Sample(game), Active, at, at).Cues ?? [])
+                events.Add((seq, cue));
+        }
+        Assert.Equal(new byte[] { 6, 7, 8, 9, 10 }, heroes.Order());
+        Assert.Equal([2171, 3943, 6468, 11336, 17650, 19177], rejected);
+        foreach (int seq in rejected)
+            Assert.DoesNotContain(events, e => e.Seq >= seq && e.Seq <= seq + 100 && e.Cue >= CueKind.Grapple);
+        int[] At(CueKind kind) => events.Where(e => e.Cue == kind).Select(e => e.Seq).ToArray();
+        Assert.Equal([810, 1418, 1798], At(CueKind.Harp));
+        Assert.Equal(3, At(CueKind.Summon).Length);
+        Assert.Single(At(CueKind.SoulBurst));
+        Assert.Single(At(CueKind.SoulEcho));
+        Assert.Equal([5715, 6098, 8225], At(CueKind.Cocktail));
+        Assert.Equal([8628], At(CueKind.MixBurst));
+        Assert.Single(At(CueKind.BloodBurst));
+        Assert.Single(At(CueKind.BloodWave));
+        Assert.Single(At(CueKind.BloodEcho));
+        Assert.Equal([10443, 10884], At(CueKind.DrawBlade));
+        Assert.Equal([10622, 11106], At(CueKind.Sheathe));
+        Assert.Single(At(CueKind.Transform));
+        Assert.Equal(6, At(CueKind.Heartbeat).Length);
+        Assert.Equal(6, At(CueKind.HeartbeatEcho).Length);
+        Assert.Single(At(CueKind.GoldDust));
+        Assert.Equal([14147, 14707], At(CueKind.Lens));
+        Assert.Equal([14451], At(CueKind.AnalyzeEnemy));
+        Assert.Equal([14984], At(CueKind.AnalyzeSelf));
+        Assert.Single(At(CueKind.Communion));
+        Assert.Equal([17032, 19015], At(CueKind.Trance));
+        Assert.Equal([18096], At(CueKind.Launch));
+        Assert.Equal([18250], At(CueKind.Hammer));
+        Assert.Equal([19726, 19847, 20129, 20347], events.Where(e =>
+            e.Cue is >= CueKind.LightAttackVeryLight and <= CueKind.HeavyAttackColossal).Select(e => e.Seq));
+    }
+
 }

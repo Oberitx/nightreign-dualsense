@@ -139,6 +139,10 @@ internal static class CompanionReplay
                     staminaUnknown += possible.Triggers.StaminaKnown ? 0 : 1;
                     requestsUnknown += possible.RequestsKnown ? 0 : 1;
                 }
+                // Logs have no HID report. Only explicit released-axis mocks approximate the modifier.
+                control = control with { Triangle = options.MockReleased &&
+                    sample.Values?.ActionCandidates?.Requests is
+                        { Evidence: Evidence.StaticCandidate, Reason: null, Gate158: 1, HoldTriSec: > 0 } };
                 var decision = engine.Observe(sample, control, at, at);
                 Increment(gateFrames, decision.State);
                 CountCues(eligible, decision.Cues);

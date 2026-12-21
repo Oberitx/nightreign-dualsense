@@ -29,7 +29,10 @@ internal static class CompanionCommand
         finally { Console.CancelKeyPress -= cancel; }
     }
 
-    private static async Task<int> ObserveAsync(CompanionOptions options, CancellationToken stop)
+    internal static long DurationTicks(int seconds, bool portable) =>
+        portable ? long.MaxValue : seconds * TimeSpan.TicksPerSecond;
+
+    internal static async Task<int> ObserveAsync(CompanionOptions options, CancellationToken stop, bool portable = false)
     {
         LocalPipe.Warmup();
         using var file = ExecutableFile.Open(options.Telemetry.Image);
@@ -57,7 +60,7 @@ internal static class CompanionCommand
         using var output = new CompanionPipe(options);
         using var pacer = new SamplePacer(stop);
         long started = Stopwatch.GetTimestamp();
-        long duration = options.Telemetry.DurationSeconds * TimeSpan.TicksPerSecond;
+        long duration = DurationTicks(options.Telemetry.DurationSeconds, portable);
         // Match the aligned recording. Short request pulses can fall between 60 Hz samples.
         long interval = TimeSpan.TicksPerSecond / 120;
         var cadence = new CompanionCadence();
@@ -95,7 +98,7 @@ internal static class CompanionCommand
                     break;
                 }
                 var current = (decision.State, decision.Triggers, decision.RequestsKnown, sample.Issue, input.Issue);
-                if (current != trace)
+                if (!portable && current != trace)
                 {
                     Console.WriteLine($"Companion: state={decision.State} telemetry={sample.Issue} "
                         + $"weapon={decision.Triggers.Weapon} guard={decision.Triggers.Guard} equipmentKnown={decision.Triggers.EquipmentKnown} "
@@ -208,7 +211,7 @@ internal static class WindowsControl
         long validUntil = Math.Min(stamp.ValidUntil, sampledAt + Lease.MaxFrameAge);
         if (now >= validUntil)
             return state;
-        return state with { LeftInput = axes.Left, RightInput = axes.Right, InputStamp = stamp with { ValidUntil = validUntil } };
+        return state with { LeftInput = axes.Left, RightInput = axes.Right, Triangle = axes.Triangle, InputStamp = stamp with { ValidUntil = validUntil } };
     }
 
     internal static ControlState Classify(MenuCandidates menu, bool focused)

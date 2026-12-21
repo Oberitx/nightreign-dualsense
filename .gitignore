@@ -22,3 +22,6 @@ captures/
 *.pdb
 *.suo
 publish/
+
+dist/
+nightreign-dualsense.json

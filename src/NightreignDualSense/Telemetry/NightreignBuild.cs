@@ -164,12 +164,15 @@ internal static class NightreignBuild
         new(18, 8, new(0x2c12320, 0x444b00)),
         new(12, 8, new(0x2c12f08, 0x4571d0, new VtableSlot(0x18, 0x456e50), new VtableSlot(0x20, 0x457150))),
         new(3, 8, new(0x2c10678, 0x417b90)),
-        new(34, 8, new(0x2c14710, 0x48fcb0)));
+        new(34, 8, new(0x2c14710, 0x48fcb0)),
+        new(0x29, 8, new(0x2c142c0, 0x48c3b0)));
 
     private static readonly TraceDefinition<ActionTraceLayout> LogActionTrace = ActionTrace with
     {
         Layout = ActionLayout with { Modules = Modules },
-        Tables = [.. ActionTrace.Tables, Modules.HitStop.Type, Modules.Magic.Type, Modules.TimeAct.Type, Modules.SwordArts.Type],
+        Tables = [.. ActionTrace.Tables, Modules.HitStop.Type, Modules.Magic.Type, Modules.TimeAct.Type,
+            Modules.SwordArts.Type, Modules.Skill.Type,
+            Supported.Layout.PlayerVtable with { AdditionalSlots = [new VtableSlot(0x178, 0x66c320)] }],
         Anchors =
         [
             .. ActionTrace.Anchors,
@@ -198,6 +201,23 @@ internal static class NightreignBuild
             new(127, "hit stop trigger stage and duration store", 0x44464a, 84, "CE757B93D52F0043B046208E9F47DB4D8DD9D2FC56DE57360EF6A5CA887591D0"),
             new(128, "action flag 30 consumer in HKS", 0x3f93df, 32, "5D38537F3620563957390212D2BEC2E2E37C972D9C39FB35C6567C5ECF3AB36C"),
             new(129, "HKS active guard stance state", 0x4026fc, 32, "94A4E1B778F448A912E01AB275FAC1B96BC0B8D50DAB4E1CBB0A48968F765F0D"),
+            new(130, "PlayerIns HeroId getter (vt+0x178 to PlayerGameData+0xc7)", 0x66c320, 20, "80320B16DF99CB1DD07BDB884DFB21E59C47ADDAE54AEF835A7259DFEB2E26BF"),
+            new(131, "HeroId 1..10 range check (cmp cl, 9)", 0x3d1ea1, 34, "63F815DCA3366BCD32D78373B417A9FD8D02BAD7953BA69874DFB2621B16630A"),
+            new(132, "CSChrSkillModule slot 0x29 assignment", 0x6734d9, 45, "83EFB5848581E46F999F45B92FD378E3EC85397CF625A3648D8D8720337A6839"),
+            new(133, "CSChrSkillModule ctor vtable and field defaults", 0x48b443, 47, "93E10F2F47D227F6D410E71A05E6BDC352CDEE617C3CF90F5C2DDAC884450360"),
+            new(134, "CSChrSkillModule init from HeroParam (slot 0xda)", 0x48b9f4, 98, "BBF8A44C7F07ABDDBBA3D5A7E13B6298C130167E5629B940F15ED5F97E80F746"),
+            new(135, "CSChrSkillModule cooldown elapsed/max and charge tick", 0x48c032, 90, "B759A7D47548EE6565B5ECE4C4D2615F8736B923F22841AC159012F54F066773"),
+            new(136, "CSChrSkillModule remaining cooldown getter", 0x48b75d, 20, "1ED3161EF6B0E8478A6C3B854E65B97C0576F5800286753AA7A0E942EDE1AE0E"),
+            new(137, "CSChrSkillModule max cooldown getter", 0x48b7c0, 11, "0147094B2FF25ECAE9F3344F1F7514D1D4FC6F9BF094B607B66817CE6760634F"),
+            new(138, "CSChrSkillModule ultimate percent getter (cur/max*100)", 0x48b89b, 26, "338B4ECFB945ACE4CF06D9061AB18674993BD94E5DC5C51FCEF69713E7D890D6"),
+            new(139, "CSChrSkillModule skill ready charge check (+0x20 > 0)", 0x48badd, 13, "C2800A941EC7C7CB3D2DD2AB76B3B2961B1AFDB68190064B9CD39B073A4CD238"),
+            new(140, "CSChrSkillModule ultimate ready check (+0x14 >= +0x18)", 0x48bb5d, 18, "3C8759B9617DE8C5E1867ECEA0F4856D08D182DBDF4AFE35198F1D40DEA2D020"),
+            new(141, "CSChrSkillModule flags +0x30 update (bits 0/1/4)", 0x48c100, 74, "AE05926D7ACF4323190D4D444874B3448587A940CAD36E45395C188D5BE7BA5F"),
+            new(144, "ActionRequest Triangle+L2 / Triangle+R2 set bits 16 / 17", 0x3b76a4, 94, "D4B4D22A97EB42F4980B5F38D984515433BDFD6C93CE6CE2E571C380DCB11DAF"),
+            new(145, "ActionRequest Triangle modifier hold helper (padBtn 0x0c)", 0xf71800, 22, "E3E2DCE600A3F54DE3E285A3EF4BCBF67EF26ED6769F392D976348AB80E11EE9"),
+            new(147, "ActionRequest hold timer array +0xb8..+0xfc (0..17)", 0x3e90d0, 22, "B90B1CAD2BE18E3857ECF97081880FB85F9FB05C3FEC8875028B877CCE383517"),
+            new(148, "ActionRequest bit 4 hold accumulator (+0xc8)", 0x3e9b07, 35, "30962148D36BDF8E66FCF82FFD770B1537D947D008C95F6FC1C18146DB28989A"),
+            new(149, "ActionRequest bit 16 / 17 hold accumulators (+0xf8/+0xfc)", 0x3e9cc6, 76, "2F0F0D27E5136C4DB8D1AE2C81380EEA6690FD8174B7A2C1D7A46E139E592843"),
         ]
     };
 
@@ -246,9 +266,9 @@ internal static class NightreignBuild
 
     private static readonly TraceDefinition<ActionTraceLayout> CompanionActions = ActionTrace with
     {
-        Layout = ActionLayout with { ExtendedRequests = true, Magic = Modules.Magic, SwordArts = Modules.SwordArts },
-        Tables = [.. ActionTrace.Tables, Modules.Magic.Type, Modules.SwordArts.Type],
-        Anchors = [.. ActionTrace.Anchors, .. LogActionTrace.Anchors.Where(a => a.Index is >= 108 and <= 116 or >= 121 and <= 125)]
+        Layout = ActionLayout with { ExtendedRequests = true, Magic = Modules.Magic, SwordArts = Modules.SwordArts, Skill = Modules.Skill },
+        Tables = [.. ActionTrace.Tables, Modules.Magic.Type, Modules.SwordArts.Type, Modules.Skill.Type],
+        Anchors = [.. ActionTrace.Anchors, .. LogActionTrace.Anchors.Where(a => a.Index is >= 108 and <= 116 or >= 121 and <= 125 or >= 130 and <= 149)]
     };
 
     public static BuildProfile CompanionTrace => MenuTrace with

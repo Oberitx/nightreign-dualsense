@@ -20,7 +20,7 @@ internal sealed class FixtureGame : ITelemetryTarget
     internal const uint ActionsAt = 0xa8;
     internal const uint RuntimeAssemblyAt = 0xb0;
     internal const uint PlayerDataBaseAt = 0xf00;
-    internal const uint InlineEquipmentAt = 0x40;
+    internal const uint InlineEquipmentAt = 0xd0;
     internal const uint EquipmentOwnerAt = 8;
     internal const uint AssemblyBaseAt = 0x1600;
     internal const uint SpareAssemblyAt = 0x1800;
@@ -70,11 +70,13 @@ internal sealed class FixtureGame : ITelemetryTarget
     internal const uint MagicAt = 0x940;
     internal const uint TimeActAt = 0xa00;
     internal const uint SwordArtsAt = 0xb00;
+    internal const uint SkillAt = 0xb80;
     private static readonly ActionModules Modules = new(
         new(18, 8, new(0x2110, ActionMarker)), new(12, 8, new(0x2120, ActionMarker)),
-        new(3, 8, new(0x2130, ActionMarker)), new(34, 8, new(0x2140, ActionMarker)));
+        new(3, 8, new(0x2130, ActionMarker)), new(34, 8, new(0x2140, ActionMarker)),
+        new(41, 8, new(0x2150, ActionMarker)));
     private static readonly VtableDefinition[] ModuleTypes =
-        [Modules.HitStop.Type, Modules.Magic.Type, Modules.TimeAct.Type, Modules.SwordArts.Type];
+        [Modules.HitStop.Type, Modules.Magic.Type, Modules.TimeAct.Type, Modules.SwordArts.Type, Modules.Skill.Type];
     internal const uint ThrowBaseAt = 0x1500;
     internal const uint InventoryBaseAt = PlayerDataBaseAt + InlineEquipmentAt + 0x80;
     internal const uint FlaskSlotAt = PlayerDataBaseAt + InlineEquipmentAt + 0x170;
@@ -346,6 +348,21 @@ internal sealed class FixtureGame : ITelemetryTarget
         SeedModule(Modules.Magic, MagicAt);
         SeedModule(Modules.TimeAct, TimeActAt);
         SeedModule(Modules.SwordArts, SwordArtsAt);
+        SeedModule(Modules.Skill, SkillAt);
+        PutByte(player + PlayerDataBaseAt + 0xc7, 1);
+        PutInt(player + SkillAt + 0x10, 1100);
+        PutInt(player + SkillAt + 0x14, BitConverter.SingleToInt32Bits(25f));
+        PutInt(player + SkillAt + 0x18, BitConverter.SingleToInt32Bits(100f));
+        PutInt(player + SkillAt + 0x1c, BitConverter.SingleToInt32Bits(0.5f));
+        PutByte(player + SkillAt + 0x20, 1);
+        PutByte(player + SkillAt + 0x21, 2);
+        PutByte(player + SkillAt + 0x22, 1);
+        PutInt(player + SkillAt + 0x24, BitConverter.SingleToInt32Bits(3f));
+        PutInt(player + SkillAt + 0x28, BitConverter.SingleToInt32Bits(10f));
+        PutInt(player + SkillAt + 0x2c, BitConverter.SingleToInt32Bits(12f));
+        PutInt(requests + 0xc8, BitConverter.SingleToInt32Bits(1.25f));
+        PutInt(requests + 0xf8, BitConverter.SingleToInt32Bits(0.5f));
+        PutInt(requests + 0xfc, BitConverter.SingleToInt32Bits(0.75f));
         void SeedModule(ModuleProbeLayout probe, uint at)
         {
             PutPointer(player + BagBaseAt + probe.Slot * 8, player + at);

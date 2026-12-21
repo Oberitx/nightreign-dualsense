@@ -19,6 +19,113 @@ public sealed class TelemetryExtensionTests
     private const ulong Context = Player + FixtureGame.RequestContextAt;
     private const ulong Requests = Player + FixtureGame.RequestBaseAt;
 
+    private const ulong Skill = Player + FixtureGame.SkillAt;
+    private const ulong Hero = Player + FixtureGame.PlayerDataBaseAt + 0xc7;
+
+    [Fact]
+    public void HeroIdAcceptsOnlyKnownValuesAndMarksUnselected()
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        var sampler = Bind(fixture);
+        for (byte id = 0; id <= 11; id++)
+        {
+            fixture.PutByte(Hero, id);
+            var hero = Sample(sampler).ActionCandidates!.Hero;
+            Assert.Equal(id switch
+            {
+                0 => new HeroReading(Evidence.StaticCandidate, 0, "heroUnselected"),
+                11 => new HeroReading(Evidence.Unknown, null, "heroIdInvalid"),
+                _ => new HeroReading(Evidence.StaticCandidate, id, null)
+            }, hero);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0, 25, 100, false, 7, false, 25)]
+    [InlineData(1, 0, 25, 100, true, 0, false, 25)]
+    [InlineData(2, 0, 0, 0, false, 7, true, 100)]
+    [InlineData(0, 1, 0, 0, true, 7, false, 0)]
+    [InlineData(16, 2, 100, 100, true, 0, true, 100)]
+    public void SkillDerivesReadinessAndCooldown(byte flags, byte charges, float ult, float max,
+        bool ready, float remaining, bool ultReady, float percent)
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        fixture.PutByte(Skill + 0x30, flags);
+        fixture.PutByte(Skill + 0x31, 7);
+        fixture.PutByte(Skill + 0x20, charges);
+        fixture.PutInt(Skill + 0x14, BitConverter.SingleToInt32Bits(ult));
+        fixture.PutInt(Skill + 0x18, BitConverter.SingleToInt32Bits(max));
+        Assert.Equal(new SkillReading(Evidence.StaticCandidate, 1100, ult, max, 0.5f, percent, ultReady,
+            charges, 2, 1, 3, 10, 12, remaining, ready, $"0x{flags:x2}", "0x07"),
+            Sample(Bind(fixture)).ActionCandidates!.Skill);
+    }
+
+    [Theory]
+    [InlineData(0x10, -2)]
+    [InlineData(0x14, 101)]
+    [InlineData(0x18, 100001)]
+    [InlineData(0x1c, float.NaN)]
+    [InlineData(0x20, 100)]
+    [InlineData(0x21, 100)]
+    [InlineData(0x22, 100)]
+    [InlineData(0x24, 121)]
+    [InlineData(0x28, -1)]
+    [InlineData(0x2c, float.PositiveInfinity)]
+    public void SkillRejectsInvalidFields(uint offset, float value)
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        if (offset is >= 0x20 and <= 0x22)
+            fixture.PutByte(Skill + offset, (byte)value);
+        else
+            fixture.PutInt(Skill + offset, offset == 0x10 ? (int)value : BitConverter.SingleToInt32Bits(value));
+        Assert.Equal(new SkillReading(Evidence.Unknown, Reason: "skillValuesInvalid"),
+            Sample(Bind(fixture)).ActionCandidates!.Skill);
+    }
+
+    [Fact]
+    public void SkillAndHeroRejectTornReads()
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        int skills = 0, heroes = 0;
+        fixture.BeforeRead = address =>
+        {
+            if (address == Skill + 0x10 && ++skills == 2)
+                fixture.PutByte(Skill + 0x31, 2);
+            if (address == Hero - 3 && ++heroes == 2)
+                fixture.PutByte(Hero, 2);
+        };
+        var action = Sample(Bind(fixture)).ActionCandidates!;
+        Assert.Equal("candidateFieldsUnstable", action.Skill!.Reason);
+        Assert.Equal("heroUnstable", action.Hero!.Reason);
+    }
+
+    [Theory]
+    [InlineData(0xc8)]
+    [InlineData(0xf8)]
+    [InlineData(0xfc)]
+    public void ComboHoldChangesDoNotDiscardStableFields(uint offset)
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        fixture.Advance(4);
+        var sampler = Bind(fixture);
+        var before = Sample(sampler).ActionCandidates!.Requests;
+        var expected = offset switch
+        {
+            0xc8 => before with { HoldTriSec = null },
+            0xf8 => before with { HoldSkillSec = null },
+            _ => before with { HoldUltSec = null }
+        };
+        int reads = 0;
+        fixture.BeforeRead = address =>
+        {
+            if (address == Requests + 0x18 && ++reads == 2)
+                fixture.PutInt(Requests + offset, 0);
+        };
+        Assert.Equal(expected, Sample(sampler).ActionCandidates!.Requests);
+        fixture.PutInt(Requests + offset, BitConverter.SingleToInt32Bits(float.NaN));
+        Assert.Equal(expected, Sample(sampler).ActionCandidates!.Requests);
+    }
+
     // Synthetic WEP_TYPE values exercise production lookup. Independent name/class sources: docs/vanilla.md.
     [Theory]
     [InlineData(1750000, 1, "dagger")]
@@ -553,18 +660,21 @@ public sealed class TelemetryExtensionTests
         var profile = NightreignBuild.TelemetryTrace(true, true);
         var action = profile.ActionTrace!;
         var ids = action.Anchors.Concat(profile.WeaponTrace!.Anchors).Select(a => a.Index).Where(i => i >= 103);
-        Assert.Equal(Enumerable.Range(103, 27), ids.Order());
+        Assert.Equal(Enumerable.Range(103, 39).Concat([144, 145, 147, 148, 149]), ids.Order());
         var modules = action.Layout.Modules!;
-        foreach (var probe in new[] { modules.HitStop, modules.Magic, modules.TimeAct, modules.SwordArts })
+        foreach (var probe in new[] { modules.HitStop, modules.Magic, modules.TimeAct, modules.SwordArts, modules.Skill })
             Assert.Contains(probe.Type, action.Tables);
         var live = NightreignBuild.CompanionTrace.ActionTrace!;
         Assert.Null(live.Layout.Modules);
         Assert.True(live.Layout.ExtendedRequests);
+        Assert.Equal(modules.Skill, live.Layout.Skill);
+        Assert.Contains(modules.Skill.Type, live.Tables);
         Assert.Equal(modules.Magic, live.Layout.Magic);
         Assert.Equal(modules.SwordArts, live.Layout.SwordArts);
         Assert.DoesNotContain(modules.HitStop.Type, live.Tables);
         Assert.DoesNotContain(modules.TimeAct.Type, live.Tables);
-        Assert.Equal(Enumerable.Range(108, 9).Concat(Enumerable.Range(121, 5)),
+        Assert.Equal(Enumerable.Range(108, 9).Concat(Enumerable.Range(121, 5))
+            .Concat(Enumerable.Range(130, 12)).Concat([144, 145, 147, 148, 149]),
             live.Anchors.Select(a => a.Index).Where(i => i >= 103).Order());
         Assert.False(NightreignBuild.CompanionTrace.WeaponTrace!.Layout.IncludeCapabilities);
     }
@@ -583,7 +693,7 @@ public sealed class TelemetryExtensionTests
         var actions = node["actionCandidates"]!.Deserialize<ActionCandidatesReading>(json)!;
         const Evidence grade = Evidence.StaticCandidate;
         Assert.Equal(new(grade, "0x0000000000000000", 1, sample.ActionCandidates!.Requests.Context, null,
-            "0x0000001000000008", "0x0000000000000002", 0.25f, 0.5f, 0.75f, 1f), actions.Requests);
+            "0x0000001000000008", "0x0000000000000002", 0.25f, 0.5f, 0.75f, 1f, 1.25f, 0.5f, 0.75f), actions.Requests);
         Assert.Equal("0x00000060", actions.ActionFlags.Flags30Hex);
         Assert.Equal(new(grade, 0.025f, 0.05f, 0.008f, 0.016f, 3, 123, 2, 1, null), actions.HitStop);
         Assert.Equal(new(grade, 42, -1, null), actions.MagicState);
@@ -594,12 +704,15 @@ public sealed class TelemetryExtensionTests
             weapon.Deserialize<WeaponClassReading>(json));
 
         var a = node["actionCandidates"]!.AsObject();
-        foreach (var key in new[] { "hitStop", "timeAct", "magicState", "swordArts" })
+        foreach (var key in new[] { "hitStop", "timeAct", "magicState", "swordArts", "hero", "skill" })
             Assert.True(a.Remove(key));
-        foreach (var key in new[] { "prevHeldMaskHex", "releaseMaskHex", "holdR1Sec", "holdR2Sec", "holdL1Sec", "holdL2Sec" })
+        foreach (var key in new[] { "prevHeldMaskHex", "releaseMaskHex", "holdR1Sec", "holdR2Sec", "holdL1Sec", "holdL2Sec",
+            "holdTriSec", "holdSkillSec", "holdUltSec" })
             Assert.True(a["requests"]!.AsObject().Remove(key));
         a["actionFlags"]!["flags30Hex"] = null;
         var old = a.Deserialize<ActionCandidatesReading>(json)!;
+        Assert.Null(old.Hero);
+        Assert.Null(old.Skill);
         Assert.Null(old.HitStop);
         Assert.Null(old.MagicState);
         Assert.Null(old.TimeAct);
@@ -672,7 +785,8 @@ public sealed class TelemetryExtensionTests
         };
         var requests = Sample(Bind(fixture)).ActionCandidates!.Requests;
         Assert.Equal(new(Evidence.StaticCandidate, "0x0000000000000004", 1,
-            new(Evidence.StaticCandidate, 7, 2, "0x0000000000000200", null), null), requests);
+            new(Evidence.StaticCandidate, 7, 2, "0x0000000000000200", null), null,
+            "0x0000001000000008", "0x0000000000000002", HoldTriSec: 1.25f, HoldSkillSec: 0.5f, HoldUltSec: 0.75f), requests);
     }
 
     [Fact]

@@ -9,7 +9,14 @@ internal enum CueKind { DamageLight, DamageMedium, DamageHeavy, Exhausted, Exhau
     SpellChargeLow, SpellChargeMid, SpellChargeHigh, SwordArtStanceHold,
     SwordArtStart, SwordArtStartLight, SwordArtStartHeavy, SwordArtRelease, SwordArtReleaseLight, SwordArtReleaseHeavy,
     ShieldParrySwing, RollCue,
-    BoltLatch, BoltRecoil, BowRelease, SealCast, SealCharged, StaffCast, StaffCharged, FlaskRestore, ShieldBlock, GuardCounter }
+    BoltLatch, BoltRecoil, BowRelease, SealCast, SealCharged, StaffCast, StaffCharged, FlaskRestore, ShieldBlock, GuardCounter,
+    Grapple, Whirlwind, Mark, Restage, Retaliate, Cocktail, NightSkill, GrappleFollow,
+    NightHold, CounterHold, CounterBurst, WindBurst,
+    Onslaught, Wings, SingleShot, Finale, NightUltimate, NightRelease, NightTail,
+    GrappleKick, WindHoldLow, WindHoldMid, WindHoldHigh, WindTail, TotemRoar, TotemRise, Harp, Summon,
+    Gather, SoulBurst, SoulEcho, Crystal, MixHold, MixBurst, Chant, BloodBurst, BloodWave, BloodEcho,
+    DrawBlade, BladeRing, Sheathe, Transform, Heartbeat, HeartbeatEcho, GoldDust, Lens, Scan,
+    AnalyzeEnemy, AnalyzeSelf, Pages, Communion, SilverEcho, Trance, Launch, Dash, Hammer }
 
 internal static class CueTuning
 {
@@ -54,18 +61,76 @@ internal static class CueTuning
         CueKind.FlaskRestore => new(id, PulsePriority.Action, 13, 13, 74, 36, 12, 132),
         CueKind.ShieldBlock => new(id, PulsePriority.Impact, 32, 17, 178, 80, 89, 53),
         CueKind.GuardCounter => new(id, PulsePriority.Impact, 24, 34, 52, 102, 57, 108),
+        CueKind.Grapple => new(id, PulsePriority.Action, 38, 24, 220, 65, 155, 24),
+        CueKind.Whirlwind => new(id, PulsePriority.Action, 10, 12, 95, 28, 24, 55),
+        CueKind.Mark => new(id, PulsePriority.Action, 11, 21, 180, 22, 58, 39),
+        CueKind.Restage => new(id, PulsePriority.Action, 18, 24, 310, 10, 72, 14),
+        CueKind.Retaliate => new(id, PulsePriority.Impact, 72, 64, 62, 195, 150, 110),
+        CueKind.Cocktail => new(id, PulsePriority.Action, 12, 9, 210, 18, 38, 36),
+        CueKind.NightSkill => new(id, PulsePriority.Action, 15, 18, 120, 38, 42, 56),
+        CueKind.GrappleFollow => new(id, PulsePriority.Background, 12, 16, 140, 28, 48, 36),
+        CueKind.NightHold => new(id, PulsePriority.Background, 8, 10, 112, 19, 26, 85),
+        CueKind.CounterHold => new(id, PulsePriority.Background, 38, 26, 56, 110, 70, 100),
+        CueKind.CounterBurst => new(id, PulsePriority.Impact, 95, 100, 46, 255, 235, 165),
+        CueKind.WindBurst => new(id, PulsePriority.Impact, 34, 38, 82, 122, 96, 125),
+        CueKind.Onslaught => new(id, PulsePriority.Impact, 32, 35, 59, 112, 81, 108),
+        CueKind.Wings => new(id, PulsePriority.Impact, 29, 31, 68, 98, 70, 100),
+        CueKind.SingleShot => new(id, PulsePriority.Impact, 19, 32, 125, 60, 88, 79),
+        CueKind.Finale => new(id, PulsePriority.Impact, 19, 23, 149, 49, 59, 88),
+        CueKind.NightUltimate => new(id, PulsePriority.Impact, 25, 28, 87, 86, 73, 94),
+        CueKind.NightRelease => new(id, PulsePriority.Impact, 30, 34, 65, 101, 87, 96),
+        CueKind.NightTail => new(id, PulsePriority.Action, 10, 14, 86, 31, 24, 65),
+        CueKind.GrappleKick => new(id, PulsePriority.Action, 44, 28, 88, 148, 92, 48),
+        CueKind.WindHoldLow => new(id, PulsePriority.Background, 12, 14, 110, 30, 28, 95),
+        CueKind.WindHoldMid => new(id, PulsePriority.Background, 20, 23, 92, 58, 50, 95),
+        CueKind.WindHoldHigh => new(id, PulsePriority.Background, 30, 34, 76, 96, 82, 95),
+        CueKind.WindTail => new(id, PulsePriority.Background, 12, 14, 128, 28, 38, 60),
+        CueKind.TotemRoar => new(id, PulsePriority.Impact, 70, 70, 58, 190, 165, 160),
+        CueKind.TotemRise => new(id, PulsePriority.Impact, 100, 100, 42, 255, 255, 160),
+        CueKind.Harp => new(id, PulsePriority.Action, 14, 18, 245, 16, 54, 34),
+        CueKind.Summon => new(id, PulsePriority.Background, 10, 12, 135, 26, 34, 70),
+        CueKind.Gather => new(id, PulsePriority.Background, 10, 10, 95, 26, 24, 95),
+        CueKind.SoulBurst => new(id, PulsePriority.Impact, 36, 40, 72, 126, 108, 140),
+        CueKind.SoulEcho => new(id, PulsePriority.Action, 18, 22, 122, 52, 64, 110),
+        CueKind.Crystal => new(id, PulsePriority.Background, 8, 12, 255, 10, 36, 22),
+        CueKind.MixHold => new(id, PulsePriority.Background, 14, 16, 155, 34, 44, 90),
+        CueKind.MixBurst => new(id, PulsePriority.Impact, 28, 32, 126, 88, 92, 95),
+        CueKind.Chant => new(id, PulsePriority.Background, 12, 12, 82, 30, 24, 85),
+        CueKind.BloodBurst => new(id, PulsePriority.Impact, 42, 42, 78, 150, 118, 160),
+        CueKind.BloodWave => new(id, PulsePriority.Action, 22, 20, 105, 64, 58, 130),
+        CueKind.BloodEcho => new(id, PulsePriority.Background, 10, 10, 125, 24, 24, 85),
+        CueKind.DrawBlade => new(id, PulsePriority.Action, 18, 28, 260, 18, 88, 30),
+        CueKind.BladeRing => new(id, PulsePriority.Background, 8, 14, 310, 8, 42, 22),
+        CueKind.Sheathe => new(id, PulsePriority.Action, 16, 12, 210, 22, 56, 20),
+        CueKind.Transform => new(id, PulsePriority.Impact, 58, 58, 50, 190, 155, 165),
+        CueKind.Heartbeat => new(id, PulsePriority.Background, 16, 10, 48, 48, 22, 60),
+        CueKind.HeartbeatEcho => new(id, PulsePriority.Background, 11, 8, 58, 32, 16, 45),
+        CueKind.GoldDust => new(id, PulsePriority.Action, 20, 16, 95, 58, 46, 85),
+        CueKind.Lens => new(id, PulsePriority.Action, 11, 14, 285, 10, 44, 18),
+        CueKind.Scan => new(id, PulsePriority.Background, 5, 7, 230, 6, 20, 22),
+        CueKind.AnalyzeEnemy => new(id, PulsePriority.Action, 22, 26, 165, 62, 78, 55),
+        CueKind.AnalyzeSelf => new(id, PulsePriority.Action, 16, 18, 132, 44, 48, 75),
+        CueKind.Pages => new(id, PulsePriority.Background, 10, 10, 155, 26, 34, 75),
+        CueKind.Communion => new(id, PulsePriority.Impact, 36, 36, 105, 118, 118, 145),
+        CueKind.SilverEcho => new(id, PulsePriority.Background, 14, 14, 188, 36, 42, 80),
+        CueKind.Trance => new(id, PulsePriority.Action, 28, 22, 78, 88, 58, 76),
+        CueKind.Launch => new(id, PulsePriority.Action, 30, 28, 112, 92, 78, 70),
+        CueKind.Dash => new(id, PulsePriority.Background, 22, 22, 145, 64, 68, 80),
+        CueKind.Hammer => new(id, PulsePriority.Impact, 52, 56, 52, 182, 160, 145),
         _ => throw new ArgumentOutOfRangeException(nameof(cue))
     };
 }
 
 internal sealed class CueDetector(Evidence evidence)
 {
-    public bool ResetEffects => vanilla.ResetEffects;
+    private Nightfarer nightfarer = new();
+    public PulseRequest? Envelope => nightfarer.Envelope;
+    public bool ResetEffects => vanilla.ResetEffects || nightfarer.ResetEffects;
     private VanillaActions vanilla = new();
     private const long Corroboration = 50 * Monotonic.Millisecond;
     private const long DamageWindow = 45 * Monotonic.Millisecond;
     private const long EchoDelay = 65 * Monotonic.Millisecond;
-    private (CueKind Cue, bool Heavy, bool OffHand, long At)? pendingMelee;
+    private (CueKind Cue, bool Heavy, bool OffHand, long At, int? Selector)? pendingMelee;
     private bool? lastSwing;
     private long lastFlagsAt, nextLight, nextHeavy;
     private readonly RequestCue roll = new(150);
@@ -82,9 +147,23 @@ internal sealed class CueDetector(Evidence evidence)
     private long? damageDue;
     private int damagePoints;
 
-    public void Reset()
+    private EquipmentReading? previousEquipment;
+
+    // Loadout omits the unused hand in two-handed stance. Compare both raw IDs.
+    public bool WeaponChanged(EquipmentReading gear) => nightfarer.HasHero && previousEquipment is { } old &&
+        (old.MainHandId != gear.MainHandId || old.OffHandId != gear.OffHandId);
+
+    public bool ExecutorStance(GameReading game) =>
+        game.ActionCandidates?.Hero is { Evidence: Evidence.StaticCandidate, HeroId: 8, Reason: null }
+        && nightfarer.Executor && previousEquipment is { } old && old.Stance != game.Equipment.Stance
+        && old.MainHandId == game.Equipment.MainHandId && old.OffHandId == game.Equipment.OffHandId
+        && old.MainHandStatus == game.Equipment.MainHandStatus && old.OffHandStatus == game.Equipment.OffHandStatus;
+
+    public void Reset(bool keepExecutor = false)
     {
+        previousEquipment = null;
         vanilla = new();
+        if (!keepExecutor) nightfarer = new();
         lastHp = null;
         lastStamina = null;
         lastMask = null;
@@ -103,7 +182,7 @@ internal sealed class CueDetector(Evidence evidence)
         roll.Reset();
     }
 
-    public CueKind[]? Observe(GameReading game, Loadout gear, ref TriggerPlan triggers, long now, bool contiguous,
+    public CueKind[]? Observe(GameReading game, Loadout gear, ref TriggerPlan triggers, long now, bool contiguous, bool triangle,
         out bool requestsKnown)
     {
         var request = game.Actions.RawRequests;
@@ -112,14 +191,16 @@ internal sealed class CueDetector(Evidence evidence)
         var stamina = triggers.StaminaKnown ? game.Vitals.Stamina : null;
         var hand = (gear.Stance, gear.AttackHand);
         var cues = new List<CueKind>(4);
-        if (contiguous && (gear != precedingGear || !gear.Comparable))
+        if (contiguous && (gear != precedingGear || !gear.Comparable || WeaponChanged(game.Equipment)))
         {
             var stable = stableGear;
             var cooldown = nextEquipment;
-            Reset();
-            stableGear = stable;
+            bool preserve = gear.Comparable && ExecutorStance(game);
+            Reset(preserve);
+            stableGear = preserve ? gear : stable;
             nextEquipment = cooldown;
         }
+        previousEquipment = game.Equipment;
         bool blocked = vanilla.SwordArtActive || vanilla.CounterWindow;
         bool selfCost = evidence == Evidence.StaticCandidate && gear.Comparable &&
             vanilla.Observe(game, gear, ref triggers, mask, now, cues);
@@ -132,8 +213,12 @@ internal sealed class CueDetector(Evidence evidence)
             ObserveEquipment(gear, now, cues);
             bool sameHand = hand == lastAttackHand;
             ObserveRequests(mask, stamina, triggers, gear.Stance, game.Equipment.WeaponClasses, sameHand && !blocked &&
+                !nightfarer.UltimateActive && (vanilla.ActionBits.GetValueOrDefault() & (1UL << 59)) == 0 &&
                 lastHp?.Current <= game.Vitals.Hp.Current, swingEdge, now, cues);
         }
+        if (evidence == Evidence.StaticCandidate && gear.Comparable)
+            nightfarer.Observe(game.ActionCandidates, mask, vanilla.Selector, vanilla.ActionBits,
+                triangle, now, ref triggers, cues, game.Vitals.Fp.Current);
         lastHp = game.Vitals.Hp;
         lastStamina = stamina;
         lastMask = mask;
@@ -263,11 +348,11 @@ internal sealed class CueDetector(Evidence evidence)
         // Older recordings lack valid class anchors. Keep their light-only fallback behind b12.
         bool unknown = weapon == WeaponClass.Unknown;
         if (!allowed || vanilla.SwordArtActive || vanilla.CounterWindow ||
-            (mask.Value & 0xC0480010UL) != 0 || lastSwing is null)
+            (mask.Value & 0xC04B0010UL) != 0 || lastSwing is null)
             pendingMelee = null;
         else
         {
-            if (pendingMelee is { } old && (now - old.At >= 3000 * Monotonic.Millisecond ||
+            if (pendingMelee is { } old && (old.Selector is int bound && vanilla.Selector != bound || now - old.At >= 3000 * Monotonic.Millisecond ||
                 (old.OffHand ? !left : !(melee || unknown))))
                 pendingMelee = null;
             // Only plain requests. Snapshot the selected hand's pulse until the first b12 edge.
@@ -276,14 +361,15 @@ internal sealed class CueDetector(Evidence evidence)
                 if (mask.Value == 4 && left)
                 {
                     bool paired = Paired(plan, classes);
-                    pendingMelee = (AttackCue(plan.Guard, paired), paired, true, now);
+                    pendingMelee = (AttackCue(plan.Guard, paired), paired, true, now, null);
                 }
                 else if (mask.Value == 1 && (melee || unknown) || mask.Value == 2 && melee)
-                    pendingMelee = (AttackCue(weapon, mask.Value == 2), mask.Value == 2, false, now);
+                    pendingMelee = (AttackCue(weapon, mask.Value == 2), mask.Value == 2, false, now, null);
             }
             if (swingEdge && pendingMelee is { } attack)
             {
-                pendingMelee = null;
+                // Bind only at the swing. Buffered input often still has the previous selector.
+                pendingMelee = vanilla.Selector is > 0 ? attack with { Selector = vanilla.Selector } : null;
                 ref long next = ref (attack.Heavy ? ref nextHeavy : ref nextLight);
                 if (now >= next)
                 {
