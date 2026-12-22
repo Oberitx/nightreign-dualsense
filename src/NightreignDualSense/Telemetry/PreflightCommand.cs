@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace NightreignDualSense.Telemetry;
 
@@ -37,7 +38,13 @@ internal static class PreflightCommand
 
     internal static string SafeError(string line)
     {
-        if (line is TelemetryCommand.ModuleAccessDenied
+        if (Regex.IsMatch(line,
+            @"\AINFO ParamIndex read failed \(site=(order|descriptors|entry), status=(OutOfRange|Failed|ByteCountMismatch), " +
+            @"offset=[0-9]{1,7}, expected=[0-9]{1,5}, actual=[0-9]{1,5}, winErr=-?[0-9]{1,10}, " +
+            @"rows=[0-9]{1,5}, indexCount=[0-9]{1,5}, descSize=(12|24), fileSize=[0-9]{1,8}, " +
+            @"indexOffset=[0-9]{1,8}, fmt=[0-9]{1,3}, flags=[0-9]{1,3}\)\.\z"))
+            return line;
+        if (line is ActionCandidateReader.GetterInfo or WeaponClassReader.DestructorInfo or TelemetryCommand.ModuleAccessDenied
             or "Telemetry: no running nightreign.exe matched the trusted image."
             or "Telemetry: multiple processes matched the trusted image. Select the exact PID with --pid.")
             return line;

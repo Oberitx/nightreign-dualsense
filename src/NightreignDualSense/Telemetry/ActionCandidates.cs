@@ -42,8 +42,10 @@ internal sealed record ActionCandidatesReading(ExtendedRequestsReading Requests,
     HitStopReading? HitStop = null, MagicStateReading? MagicState = null, TimeActReading? TimeAct = null,
     SwordArtsReading? SwordArts = null, HeroReading? Hero = null, SkillReading? Skill = null);
 
-internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage image, Evidence grade)
+internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage image, Evidence grade, TextWriter? diagnostics = null)
 {
+    internal const string GetterInfo = "INFO GetHeroId body differs in memory. Reading verified PlayerGameData+0xc7 directly.";
+    private bool reportedGetter;
     private readonly bool extended = image.ActionTrace?.Layout is { Modules: not null } or { Skill: not null };
     private const uint RequestGate = 0x158;
     private const int ContextEntrySize = 16;
@@ -57,7 +59,7 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
         var animation = ReadAnimationEnd(player, bag);
         if (image.ActionTrace is not { } trace)
             return Rejected("diskEvidenceMismatch");
-        if (mapped.CheckGroup(trace.Evidence) is { } failures)
+        if (mapped.CheckGroup(trace.Evidence, out bool getterChanged) is { } failures)
             return Rejected("mappedAnchorMismatch", failures);
         var layout = trace.Layout;
         var modules = layout.Modules;
@@ -70,7 +72,7 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
             MagicState: magic is null ? null : ReadMagic(player, bag, magic),
             TimeAct: modules is null ? null : ReadTimeAct(player, bag, modules.TimeAct),
             SwordArts: arts is null ? null : ReadSwordArts(player, bag, arts),
-            Hero: skill is null ? null : ReadHero(player),
+            Hero: skill is null ? null : ReadHero(player, getterChanged),
             Skill: skill is null ? null : ReadSkill(player, bag, skill));
 
         ActionCandidatesReading Rejected(string reason, IReadOnlyList<MappedDetails>? details = null) =>
@@ -267,7 +269,7 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
         return bytes.SequenceEqual(confirm) ? null : "candidateFieldsUnstable";
     }
 
-    private HeroReading ReadHero(ulong player)
+    private HeroReading ReadHero(ulong player, bool getterChanged)
     {
         if (image.Profile.Layout.Equipment is not { } layout)
             return new(Evidence.Unknown, null, "heroLayoutMissing");
@@ -286,6 +288,11 @@ internal sealed class ActionCandidateReader(MappedGame mapped, VerifiedImage ima
             return new(Evidence.Unknown, null, "heroReadFailed");
         if (!Bind(out ulong current) || current != data || first[3] != second[3])
             return new(Evidence.Unknown, null, "heroUnstable");
+        if (getterChanged && !reportedGetter)
+        {
+            reportedGetter = true;
+            (diagnostics ?? Console.Error).WriteLine(GetterInfo);
+        }
         return first[3] switch
         {
             0 => new(grade, 0, "heroUnselected"),

@@ -4,13 +4,23 @@
 
 **仅限明确获准、离线且未启用 EAC 的环境。** 伴侣从外部只读采样，不注入 DLL，不改游戏内存。只读仍有风险，请自行确认授权。仅支持 Windows x64 原版 1.3.3.0。
 
-1. 从 [GitHub Releases](https://github.com/Oberitx/nightreign-dualsense/releases) 下载 v0.2.0 的 win-x64 便携包，完整解压。无需安装 .NET SDK。
+1. 从 [GitHub Releases](https://github.com/Oberitx/nightreign-dualsense/releases) 下载 v0.2.1 的 win-x64 便携包，完整解压。无需安装 .NET SDK。
 2. 连接 DualSense，先打开 [DSZ 0.4.28](https://github.com/MaximumFreak/dsz/releases/tag/v0.4.28)，启用 UDP 6969。旧版 DualSenseX 1.4.9 无法查询设备身份，推荐使用 DSZ。
 3. 双击 `启动-Start.cmd` 或 `NightreignDualSense.exe`。向导会查找游戏并校验文件，等待你自行启动游戏。多台手柄时按提示选序号。松开扳机，切回游戏。退出优先按 Ctrl+C，强制结束进程无法保证卸力。
 
 找不到文件时可拖入对应程序，选填的路径只保存在 `%LOCALAPPDATA%\NightreignDualSense\nightreign-dualsense.json`。版本或指纹不符会停止连接。请勿分享个人配置。
 
-**v0.2.0** 支持 40 类武器、特大武器震动扳机、P2 蓄力法术与 L2 战技。近战跟随 b12 挥砍发力帧，支持双持多段 L1。全部 10 位渡夜者分别适配 △+L2 技艺与 △+R2 绝招。挥空也会触发，尚未识别真实命中顿帧。蓝牙与 USB 的逐档对比、冷却拒发及部分特殊绝招仍待补测。
+原版 1.3.3.0 支持 40 类基础武器、特大武器震动扳机、P2 蓄力法术与 L2 战技。近战跟随 b12 挥砍发力帧，支持双持多段 L1。全部 10 位渡夜者分别适配 △+L2 技艺与 △+R2 绝招。挥空也会触发，尚未识别真实命中顿帧。蓝牙与 USB 的逐档对比、冷却拒发及部分特殊绝招仍待补测。
+
+## v0.2.1 更新
+
+在原版 40 类之外，另识别 7 个扩展 `WEP_TYPE`，分别为 88（handToHand）、89（perfumeBottle）、90（thrustingShield）、92（backhandBlade）、93（lightGreatsword）、94（greatKatana）和 95（beastClaw）。[各档位与验证范围](docs/vanilla.md#扩展武器分类)
+
+- 调香瓶（89）目前只提供分类和扳机阻力。实测攻击信号是 `b46`，本版暂未接入对应的攻击脉冲。
+- 突刺盾（90）暂用 `Medium` 档保留主手攻击手感，副手 L1 格挡待采集。91、96 仍缺实测依据，保持未映射。
+- 伴侣不调用 `GetHeroId` 或 `ParamFile` 的删除析构函数。仅在运行时允许前者的函数体（Anchor 130）和后者的槽位（`FileType+8`）在限定条件下有差异。磁盘校验、核心锚点、对象和参数表一致性检查仍严格执行。
+- `ReadExternal` 以最多 64 KiB 分块读取大型参数表，进程权限仍为只读（`0x1010`）。`ParamIndex` 读取失败时会区分索引顺序表、行描述符和单条索引复核，诊断不输出内存地址。
+- `companion` 现在转发输出子进程的两行摘要。启动时显示后端信息，结束时的 `Output: ... rumble=<N>.` 显示震动脉冲计数。若 120 Hz 预检仅因采样数略低于门槛而失败，建议以 60 Hz 重测。
 
 本项目开放伴侣源码与合成测试。便携包自带 .NET 运行时，不含游戏、第三方手柄后端或个人记录。
 
@@ -294,14 +304,14 @@ dotnet run --project src/NightreignDualSense --no-build -- bench --backend dsz -
 
 ## 端口、程序路径和设备索引
 
-- `--port 6970` 可指定后端已配置的 UDP 端口。`--legacy-port-file` 读取 `C:\Temp\DualSenseX\DualSenseX_PortNumber.txt`，与 `--port` 二选一。目的地址始终为 `127.0.0.1`。
-- DSZ 默认信任 `%ProgramFiles%\DSZ\dsz.exe`。免费版默认从 `C:\Temp\DualSenseX\DualSenseXLocation.txt` 取安装目录或 EXE 路径。`--dsz-path` 和 `--legacy-path` 可指定本机固定磁盘上已确认的 EXE 绝对路径，版本校验仍生效。Steam DSX 不在支持范围。自定义 DSZ 位置时，`probe` 仅传入 `--dsz-path "已确认的 dsz.exe 绝对路径"`，不接受 `--backend`。`bench`、`input-check` 和 `companion` 命令中均传入 `--backend dsz --dsz-path "已确认的 dsz.exe 绝对路径"`，使用同一文件。`--legacy-path` 仅用于 `probe` 和 `bench`。
+- `--port 6970` 可指定后端已配置的 UDP 端口。`--legacy-port-file` 读取 `%SystemDrive%\Temp\DualSenseX\DualSenseX_PortNumber.txt`，与 `--port` 二选一。目的地址始终为 `127.0.0.1`。
+- DSZ 默认信任 `%ProgramFiles%\DSZ\dsz.exe`。免费版默认从 `%SystemDrive%\Temp\DualSenseX\DualSenseXLocation.txt` 取安装目录或 EXE 路径。`--dsz-path` 和 `--legacy-path` 可指定本机固定磁盘上已确认的 EXE 绝对路径，版本校验仍生效。Steam DSX 不在支持范围。自定义 DSZ 位置时，`probe` 仅传入 `--dsz-path "已确认的 dsz.exe 绝对路径"`，不接受 `--backend`。`bench`、`input-check` 和 `companion` 命令中均传入 `--backend dsz --dsz-path "已确认的 dsz.exe 绝对路径"`，使用同一文件。`--legacy-path` 仅用于 `probe` 和 `bench`。
 - DSZ 枚举多只设备时，先通过 `probe` 查看索引，再显式指定 `--device-index`。选中的设备必须可验证且声明支持自适应扳机。换服务、设备断开或所选索引换了设备后，重新运行台架。
 
 ~~~powershell
 dotnet run --project src/NightreignDualSense --no-build -- probe --port 6970 --device-index 0
 dotnet run --project src/NightreignDualSense --no-build -- bench --backend dsz --confirm-released --port 6970 --device-index 0
-dotnet run --project src/NightreignDualSense --no-build -- bench --backend legacy --confirm-released --legacy-port-file --legacy-path 'C:\Apps\DualSenseX\DualSenseX.exe'
+dotnet run --project src/NightreignDualSense --no-build -- bench --backend legacy --confirm-released --legacy-port-file --legacy-path "$env:ProgramFiles\DualSenseX\DualSenseX.exe"
 ~~~
 
 输出进程和样本进程用当前用户的本机命名管道连接。台架在最后一条有效心跳后约 250 ms 结束租约。伴侣活动租约为 135 ms，为设备确认和清理留余量。输出端只对仍匹配的监听与设备清理。DSZ 已经接收的脉冲按时长结束。系统调度、UDP 丢包、后端失联或设备不可用都会影响实际卸力。

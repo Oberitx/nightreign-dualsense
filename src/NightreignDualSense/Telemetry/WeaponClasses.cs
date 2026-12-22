@@ -18,8 +18,11 @@ internal sealed record WeaponClassReading(Evidence Evidence, EquipmentState Stat
 internal sealed record WeaponClassesReading(WeaponClassReading MainHand, WeaponClassReading OffHand,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MappedDetails>? Failures = null);
 
-internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponParamLayout>? trace, Evidence grade)
+internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponParamLayout>? trace, Evidence grade,
+    TextWriter? diagnostics = null)
 {
+    internal const string DestructorInfo = "INFO ParamFile deleting destructor (FileType+8) differs in memory. Verified FileType+0, anchors, and EQUIP_PARAM_WEAPON_ST invariants directly.";
+    private bool destructorReported;
     private const int MaxFileBytes = 64 * 1024 * 1024;
     private const uint HeaderPrefix = 0x10;
     private const uint IndexEntrySize = 8;
@@ -29,6 +32,7 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
     private Table? cachedTable;
     private Index? cachedIndex;
     private long retryAt;
+    private long nextIndexNotice;
 
     public WeaponClassesReading Read(EquipmentReading equipment)
     {
@@ -38,7 +42,7 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
             return Reject("weaponSlotUnknown");
         if (trace is null)
             return Reject("diskEvidenceMismatch");
-        if (mapped.CheckGroup(trace.Evidence) is { } failures)
+        if (mapped.CheckGroup(trace.Evidence, out _, out bool destructorChanged) is { } failures)
         {
             cachedTable = null;
             cachedIndex = null;
@@ -88,6 +92,11 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
         {
             cachedIndex = null;
             retryAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+        }
+        else if (destructorChanged && !destructorReported)
+        {
+            destructorReported = true;
+            (diagnostics ?? Console.Error).WriteLine(DestructorInfo);
         }
         return new(main, off);
 
@@ -207,21 +216,38 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
             return "paramIndexOutOfBounds";
 
         table = new(repository, capacity, resource, file, data, rowCount, indexCount, format, flags, descriptorStart,
-            descriptorSize, descriptorsEnd, rowLimit, indexOffset);
+            descriptorSize, descriptorsEnd, rowLimit, indexOffset, prefixSize);
         return null;
     }
 
     private static string TypeIssue(TelemetryIssue issue, string mismatch, string unreadable) =>
         issue == TelemetryIssue.ObjectTypeMismatch ? mismatch : unreadable;
 
-    private static string? ReadIndex(MemoryView memory, WeaponParamLayout layout, Table table, out Index? index)
+    private bool ReadIndexBytes(MemoryView memory, Table table, string site, uint start, Span<byte> bytes)
+    {
+        if (memory.ReadExternalDetailed(table.Data + start, bytes, out var failure, out int offset))
+            return true;
+
+        long now = Stopwatch.GetTimestamp();
+        if (now >= nextIndexNotice)
+        {
+            nextIndexNotice = now + Stopwatch.Frequency;
+            int expected = Math.Min(PeImage.MaxHeaderSize, bytes.Length - offset);
+            (diagnostics ?? Console.Error).WriteLine(FormattableString.Invariant(
+                $"INFO ParamIndex read failed (site={site}, status={failure.Status}, offset={offset}, expected={expected}, actual={failure.Count}, winErr={failure.WindowsError ?? 0}, rows={table.RowCount}, indexCount={table.IndexCount}, descSize={table.DescriptorSize}, fileSize={table.FileSize}, indexOffset={table.IndexOffset}, fmt={table.Format}, flags={table.Flags})."));
+        }
+        return false;
+    }
+
+    private string? ReadIndex(MemoryView memory, WeaponParamLayout layout, Table table, out Index? index)
     {
         index = null;
         var order = new byte[(table.IndexCount + 1) * IndexEntrySize];
         var descriptors = new byte[table.RowCount * table.DescriptorSize];
-        if (!memory.ReadExternal(table.Data + table.IndexOffset, order)
-            || !memory.ReadExternal(table.Data + table.DescriptorStart, descriptors))
-            return "paramIndexReadFailed";
+        if (!ReadIndexBytes(memory, table, "order", table.IndexOffset, order))
+            return "paramIndexOrderReadFailed";
+        if (!ReadIndexBytes(memory, table, "descriptors", table.DescriptorStart, descriptors))
+            return "paramIndexDescriptorsReadFailed";
 
         int sentinel = table.IndexCount * (int)IndexEntrySize;
         if (Le.U32(order, sentinel) != uint.MaxValue || Le.I32(order, sentinel + 4) != table.RowCount)
@@ -261,7 +287,7 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
         return null;
     }
 
-    private static WeaponClassReading Find(MemoryView memory, WeaponParamLayout layout, Table table, Index index,
+    private WeaponClassReading Find(MemoryView memory, WeaponParamLayout layout, Table table, Index index,
         int id, Evidence grade)
     {
         int lo = 0, hi = table.IndexCount - 1;
@@ -283,16 +309,16 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
         return WeaponClassReading.Unknown(id, issue ?? "weaponRowMissing");
     }
 
-    private static string? CheckIndexEntry(MemoryView memory, Table table, Index index, int position)
+    private string? CheckIndexEntry(MemoryView memory, Table table, Index index, int position)
     {
         int offset = position * (int)IndexEntrySize;
         Span<byte> actual = stackalloc byte[(int)IndexEntrySize];
-        if (!memory.ReadExternal(table.Data + table.IndexOffset + (uint)offset, actual))
-            return "paramIndexReadFailed";
+        if (!ReadIndexBytes(memory, table, "entry", table.IndexOffset + (uint)offset, actual))
+            return "paramIndexEntryReadFailed";
         return actual.SequenceEqual(index.Order.AsSpan(offset, (int)IndexEntrySize)) ? null : IndexChanged;
     }
 
-    private static WeaponClassReading ReadRow(MemoryView memory, WeaponParamLayout layout, Table table,
+    private WeaponClassReading ReadRow(MemoryView memory, WeaponParamLayout layout, Table table,
         Index index, int position, int id, Evidence grade)
     {
         if (CheckIndexEntry(memory, table, index, position) is string issue)
@@ -381,12 +407,19 @@ internal sealed class WeaponClassReader(MappedGame mapped, VerifiedTrace<WeaponP
         85 => "bolt",
         86 => "greatbolt",
         87 => "torch",
+        88 => "handToHand",
+        89 => "perfumeBottle",
+        90 => "thrustingShield",
+        92 => "backhandBlade",
+        93 => "lightGreatsword",
+        94 => "greatKatana",
+        95 => "beastClaw",
         _ => null,
     };
 
     private readonly record struct Table(ulong Repository, uint Capacity, ulong Resource, ulong File, ulong Data,
         int RowCount, int IndexCount, byte Format, byte Flags, uint DescriptorStart, uint DescriptorSize, uint DescriptorsEnd,
-        uint RowLimit, uint IndexOffset);
+        uint RowLimit, uint IndexOffset, int FileSize);
 
     private sealed record Index(byte[] Order, byte[] Descriptors);
 }

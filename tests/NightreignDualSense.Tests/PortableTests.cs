@@ -19,22 +19,24 @@ public sealed class PortableTests
     [Fact]
     public void SteamReadsModernAndOlderLibrariesButSkipsAppIds()
     {
-        var paths = Portable.Libraries("""
+        var root = Path.GetPathRoot(AppContext.BaseDirectory)!;
+        var escapedRoot = root.Replace(@"\", @"\\");
+        var paths = Portable.Libraries($$"""
             "libraryfolders"
             {
                 "0"
                 {
-                    "path"   "E:\\Games\\Steam Library"
+                    "path"   "{{escapedRoot}}Games\\Steam Library"
                     "apps"
                     {
                         "123" "123456"
                     }
                 }
-                "1" "F:\\Library"
+                "1" "{{escapedRoot}}Library"
                 "path" "relative"
             }
             """);
-        Assert.Equal(new[] { @"E:\Games\Steam Library", @"F:\Library" }, paths);
+        Assert.Equal(new[] { root + @"Games\Steam Library", root + "Library" }, paths);
     }
 
     [Fact]

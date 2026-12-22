@@ -86,7 +86,7 @@ internal static class Portable
     public static async Task<int> RunAsync()
     {
         Line("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-        Line("  NIGHTREIGN    /    黑夜君临     ·     DualSense   0.2.0", ConsoleColor.White);
+        Line($"  NIGHTREIGN    /    黑夜君临     ·     DualSense   {typeof(Portable).Assembly.GetName().Version!.ToString(3)}", ConsoleColor.White);
         Line("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
         Line("仅限获准的离线、无 EAC 环境。请先启动 DSZ 或旧版 DualSenseX。", ConsoleColor.Yellow);
         Line("外部只读 · 不注入 DLL · 不修改游戏内存", ConsoleColor.Gray);

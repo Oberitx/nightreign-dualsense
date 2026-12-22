@@ -4,17 +4,44 @@
 
 **仅限明确获准、离线且未启用 EAC 的环境。** 伴侣从外部只读采样，不注入 DLL，不改游戏内存。只读仍有风险，请自行确认授权。仅支持 Windows x64 原版 1.3.3.0。
 
-1. 从 [GitHub Releases](https://github.com/Oberitx/nightreign-dualsense/releases) 下载 v0.2.0 的 win-x64 便携包，完整解压。无需安装 .NET SDK。
+1. 从 [GitHub Releases](https://github.com/Oberitx/nightreign-dualsense/releases) 下载 v0.2.1 的 win-x64 便携包，完整解压。无需安装 .NET SDK。
 2. 连接 DualSense，先打开 [DSZ 0.4.28](https://github.com/MaximumFreak/dsz/releases/tag/v0.4.28)，启用 UDP 6969。旧版 DualSenseX 1.4.9 无法查询设备身份，推荐使用 DSZ。
 3. 双击 `启动-Start.cmd` 或 `NightreignDualSense.exe`。向导会查找游戏并校验文件，等待你自行启动游戏。多台手柄时按提示选序号。松开扳机，切回游戏。退出优先按 Ctrl+C，强制结束进程无法保证卸力。
 
 找不到文件时可拖入对应程序，选填的路径只保存在 `%LOCALAPPDATA%\NightreignDualSense\nightreign-dualsense.json`。版本或指纹不符会停止连接。请勿分享个人配置。
 
-**v0.2.0** 支持 40 类武器、特大武器震动扳机、P2 蓄力法术与 L2 战技。近战跟随 b12 挥砍发力帧，支持双持多段 L1。全部 10 位渡夜者分别适配 △+L2 技艺与 △+R2 绝招。挥空也会触发，尚未识别真实命中顿帧。蓝牙与 USB 的逐档对比、冷却拒发及部分特殊绝招仍待补测。
+原版 1.3.3.0 支持 40 类基础武器、特大武器震动扳机、P2 蓄力法术与 L2 战技。近战跟随 b12 挥砍发力帧，支持双持多段 L1。全部 10 位渡夜者分别适配 △+L2 技艺与 △+R2 绝招。挥空也会触发，尚未识别真实命中顿帧。蓝牙与 USB 的逐档对比、冷却拒发及部分特殊绝招仍待补测。
 
 本项目开放伴侣源码与合成测试。便携包自带 .NET 运行时，不含游戏、第三方手柄后端或个人记录。
 
 仅支持 Windows x64。当前唯一目标为 `NightreignBuild.Supported` 中的 1.3.3.0、118835320 字节及固定 SHA-256。继续核对磁盘、映像、对象和输入身份。文件指纹无法证明全套内容均为原版，也无法保证读取被允许。仅在明确获准的离线环境验证，受保护、联网或权限不明时停止。
+
+## 扩展武器分类
+
+v0.2.1 在原版 1.3.3.0 的 40 类基础武器之外，另识别以下 7 个扩展 `WEP_TYPE`。91 和 96 仍缺少实测依据，保持未映射，读取结果为 `unknown`，原因为 `unrecognizedWepType`。
+
+| WEP_TYPE | 类别 | 档位 | 待机配置 |
+| ---: | --- | --- | --- |
+| 88 | handToHand | VeryLight | Weapon(2, 5, 2) |
+| 89 | perfumeBottle | VeryLight | Resistance(3, 1) |
+| 90 | thrustingShield | Medium | Resistance(3, 2) |
+| 92 | backhandBlade | VeryLight | Weapon(2, 5, 2) |
+| 93 | lightGreatsword | Medium | Resistance(3, 2) |
+| 94 | greatKatana | Heavy | Resistance(5, 3) |
+| 95 | beastClaw | Light | Resistance(4, 1) |
+
+调香瓶（89）实测攻击时出现 `mask58` 的 `b46`，未观察到常规近战的 `b12`。本版只提供分类和扳机阻力，暂未接入 `b46` 攻击脉冲。突刺盾（90）暂按 `Medium` 档保留主手攻击手感，副手 L1 格挡仍待采集。
+
+## v0.2.1 只读校验和输出统计
+
+伴侣不调用下列两个函数。磁盘验证、其余核心锚点和数据一致性检查仍严格执行。以下两种差异只在运行时按条件处理，符合条件时各提示一次。
+
+- `GetHeroId` 函数体（Anchor 130）在内存中的字节有变化时，仍须核对 `PlayerVtable+0x178`、`PlayerDataType` 和双读一致性，直接读取 `PlayerGameData+0xc7`。读取失败仍会阻断。
+- `ParamFile` 删除析构函数槽（`FileType+8`）须双读稳定指向有效的镜像外用户地址，排除空指针和首选基址下的预期值。`FileType+0`、其余锚点和 `EQUIP_PARAM_WEAPON_ST` 表与索引仍须通过校验。
+
+`ReadExternal` 每块最多读取 64 KiB，进程访问权限保持只读（`0x1010`）。`ParamIndex` 读取失败时，预检中的 `paramIndexOrderReadFailed`、`paramIndexDescriptorsReadFailed` 和 `paramIndexEntryReadFailed` 分别指索引顺序表、行描述符和单条索引复核读取失败。诊断给出本次读取内的字节偏移和读数，不输出内存地址。
+
+`companion` 转发输出子进程的两行摘要。首行显示后端信息，结束时的 `Output: ... rumble=<N>.` 包含震动脉冲计数。计数无法证明手柄实际震动了多少次。
 
 ## 八项对照
 

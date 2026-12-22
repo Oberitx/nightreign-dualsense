@@ -8,6 +8,26 @@ public sealed class CompanionPipeTimingTests
     private static ProducerFrame Frame() => new(1, Monotonic.Now, FrameKind.Release, default, default, null, null, null);
 
     [Fact]
+    public async Task RelayDrainsBeforeExitAndForwardsFinalRumbleCount()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        string name = LocalPipe.UniqueName();
+        using var child = LocalPipe.Listen(name);
+        using var parent = LocalPipe.Connect(name);
+        await Task.WhenAll(child.WaitForConnectionAsync(deadline.Token), parent.ConnectAsync(deadline.Token));
+        using var reader = new StreamReader(parent);
+        using var output = new StringWriter();
+        var relay = CompanionPipe.RelayAsync(reader, output);
+        // Exceed the pipe buffer before closing the writer to exercise concurrent draining.
+        string ready = "DSZ " + new string('x', 128 * 1024);
+        const string summary = "Output: end=CleanStop owner=Verified status=Ok cleanup=Sent triggerPackets=20 pcm=0 rumble=6.";
+        await child.WriteAsync(System.Text.Encoding.UTF8.GetBytes($"{ready}\n{summary}\n"), deadline.Token);
+        child.Dispose();
+        await relay.WaitAsync(deadline.Token);
+        Assert.Equal(ready + Environment.NewLine + summary + Environment.NewLine, output.ToString());
+    }
+
+    [Fact]
     public async Task EncodingTimeDoesNotConsumeWriteBudget()
     {
         using var oldBudget = new CancellationTokenSource(TimeSpan.FromMilliseconds(40));

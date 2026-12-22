@@ -96,12 +96,13 @@ public sealed class CompanionPolicyTests
         Check(WeaponClass.Unknown, default, 0, 81, 83, 85, 86);
         Check(WeaponClass.Unarmed, default, 33);
         Check(WeaponClass.VeryLight, default, 87);
-        Check(WeaponClass.VeryLight, TriggerSetting.Weapon(2, 5, 2), 1, 15, 35, 37);
-        Check(WeaponClass.Light, TriggerSetting.Resistance(4, 1), 3, 9);
+        Check(WeaponClass.VeryLight, TriggerSetting.Weapon(2, 5, 2), 1, 15, 35, 37, 88, 92);
+        Check(WeaponClass.VeryLight, TriggerSetting.Resistance(3, 1), 89);
+        Check(WeaponClass.Light, TriggerSetting.Resistance(4, 1), 3, 9, 95);
         Check(WeaponClass.Light, TriggerSetting.Resistance(4, 2), 13, 14, 25);
-        Check(WeaponClass.Medium, TriggerSetting.Resistance(3, 2), 16, 17, 21, 24);
+        Check(WeaponClass.Medium, TriggerSetting.Resistance(3, 2), 16, 17, 21, 24, 90, 93);
         Check(WeaponClass.Heavy, TriggerSetting.Resistance(2, 1), 39);
-        Check(WeaponClass.Heavy, TriggerSetting.Resistance(5, 3), 5, 11, 29, 31);
+        Check(WeaponClass.Heavy, TriggerSetting.Resistance(5, 3), 5, 11, 29, 31, 94);
         Check(WeaponClass.Heavy, TriggerSetting.Resistance(4, 3), 19, 23, 28);
         Check(WeaponClass.Colossal, TriggerSetting.Vibration(6, 5, 60), 7);
         Check(WeaponClass.Colossal, TriggerSetting.Vibration(6, 5, 60), 41);
@@ -114,7 +115,7 @@ public sealed class CompanionPolicyTests
         Check(WeaponClass.Shield, TriggerSetting.Resistance(4, 2), 65);
         Check(WeaponClass.Shield, TriggerSetting.Resistance(4, 3), 67);
         Check(WeaponClass.Shield, TriggerSetting.Resistance(4, 4), 69);
-        Assert.Equal(40, checkedTypes.Count);
+        Assert.Equal(47, checkedTypes.Count);
     }
 
     [Theory]

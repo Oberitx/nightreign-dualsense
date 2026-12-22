@@ -167,12 +167,15 @@ internal static class NightreignBuild
         new(34, 8, new(0x2c14710, 0x48fcb0)),
         new(0x29, 8, new(0x2c142c0, 0x48c3b0)));
 
+    private static readonly VtableDefinition HeroTable =
+        Supported.Layout.PlayerVtable with { AdditionalSlots = [new VtableSlot(0x178, 0x66c320)] };
+
     private static readonly TraceDefinition<ActionTraceLayout> LogActionTrace = ActionTrace with
     {
         Layout = ActionLayout with { Modules = Modules },
         Tables = [.. ActionTrace.Tables, Modules.HitStop.Type, Modules.Magic.Type, Modules.TimeAct.Type,
             Modules.SwordArts.Type, Modules.Skill.Type,
-            Supported.Layout.PlayerVtable with { AdditionalSlots = [new VtableSlot(0x178, 0x66c320)] }],
+            HeroTable],
         Anchors =
         [
             .. ActionTrace.Anchors,
@@ -267,7 +270,7 @@ internal static class NightreignBuild
     private static readonly TraceDefinition<ActionTraceLayout> CompanionActions = ActionTrace with
     {
         Layout = ActionLayout with { ExtendedRequests = true, Magic = Modules.Magic, SwordArts = Modules.SwordArts, Skill = Modules.Skill },
-        Tables = [.. ActionTrace.Tables, Modules.Magic.Type, Modules.SwordArts.Type, Modules.Skill.Type],
+        Tables = [.. ActionTrace.Tables, Modules.Magic.Type, Modules.SwordArts.Type, Modules.Skill.Type, HeroTable],
         Anchors = [.. ActionTrace.Anchors, .. LogActionTrace.Anchors.Where(a => a.Index is >= 108 and <= 116 or >= 121 and <= 125 or >= 130 and <= 149)]
     };
 

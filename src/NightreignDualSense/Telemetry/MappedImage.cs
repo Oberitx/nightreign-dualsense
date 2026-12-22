@@ -82,7 +82,7 @@ internal sealed class MappedGame
             if (CheckAnchor(anchor, scratch) is MappedDetails details)
                 return Failure(TelemetryIssue.MappedAnchorMismatch, details);
         foreach (var entry in image.Core.VtableEntries)
-            if (CheckVtableEntry(entry, scratch) is MappedDetails details)
+            if (CheckVtableEntry(entry, scratch, false, out _) is MappedDetails details)
                 return Failure(TelemetryIssue.MappedAnchorMismatch, details);
         HeaderBase = mapped.PreferredBase == image.Headers.PreferredBase ? MappedHeaderBase.DiskPreferred : MappedHeaderBase.ModuleBase;
         return null;
@@ -113,16 +113,40 @@ internal sealed class MappedGame
             : null;
     }
 
-    public IReadOnlyList<MappedDetails>? CheckGroup(MappedEvidence group)
+    public IReadOnlyList<MappedDetails>? CheckGroup(MappedEvidence group) => CheckGroup(group, out _);
+
+    public IReadOnlyList<MappedDetails>? CheckGroup(MappedEvidence group, out bool getterChanged) =>
+        CheckGroup(group, out getterChanged, out _);
+
+    public IReadOnlyList<MappedDetails>? CheckGroup(MappedEvidence group, out bool getterChanged, out bool fileDestructorChanged)
     {
+        fileDestructorChanged = false;
+        getterChanged = false;
         Span<byte> scratch = stackalloc byte[512];
         List<MappedDetails>? failures = null;
         foreach (var anchor in group.Anchors)
-            if (CheckAnchor(anchor, scratch) is MappedDetails details)
+        {
+            if (CheckAnchor(anchor, scratch) is not MappedDetails details)
+                continue;
+            // ReadHero reads data directly. Only the disk-verified getter body may differ.
+            if (details.Reason == "anchorByteMismatch" && anchor is { Index: 130, Bytes.Length: 20 }
+                && group == image.ActionTrace?.Evidence && group.VtableEntries.Any(slot =>
+                    slot.TableRva == image.Profile.Layout.PlayerVtable.Rva && slot.SlotOffset == 0x178
+                    && slot.FunctionRva == anchor.Rva))
+                getterChanged = true;
+            else
                 (failures ??= []).Add(details);
+        }
         foreach (var entry in group.VtableEntries)
-            if (CheckVtableEntry(entry, scratch) is MappedDetails details)
+        {
+            // ParamFile is read directly. Never call or follow the deleting destructor.
+            bool destructor = ReferenceEquals(group, image.WeaponTrace?.Evidence)
+                && entry.TableRva == image.WeaponTrace.Layout.FileType.Rva
+                && entry is { SlotOffset: 8, FunctionRva: 0x12ff60 };
+            if (CheckVtableEntry(entry, scratch, destructor, out bool changed) is MappedDetails details)
                 (failures ??= []).Add(details);
+            fileDestructorChanged |= changed;
+        }
         return failures;
     }
 
@@ -137,8 +161,9 @@ internal sealed class MappedGame
             : new("anchorByteMismatch", Rva: anchor.Rva, Anchor: anchor.Name, AnchorIndex: anchor.Index);
     }
 
-    private MappedDetails? CheckVtableEntry(ImageFunctionPointer entry, Span<byte> scratch)
+    private MappedDetails? CheckVtableEntry(ImageFunctionPointer entry, Span<byte> scratch, bool destructor, out bool changed)
     {
+        changed = false;
         const int pointerSize = 8;
         var read = Memory.ReadImage(entry.Rva, scratch[..pointerSize]);
         MappedDetails details;
@@ -158,8 +183,8 @@ internal sealed class MappedGame
                 details = new("vtableTargetMismatch", ObservedTargetRva: rva);
             }
         }
-        // Only annotate a rejected disk-verified slot. A second read can never rescue this sample.
-        if (entry.TableRva == diagnosticTable)
+        bool diagnose = entry.TableRva == diagnosticTable;
+        if (diagnose || (destructor && details.Reason == "vtableTargetOutsideImage"))
         {
             var observation = FileTypeObservation.NoStableRead;
             if (read.Complete)
@@ -172,7 +197,14 @@ internal sealed class MappedGame
                         : details.ObservedTargetRva.HasValue ? FileTypeObservation.WrongInImage
                         : FileTypeObservation.OtherOutsideImage;
             }
-            details = details with { SlotObservation = observation, ObservedTargetRva = null };
+            if (destructor && details.Reason == "vtableTargetOutsideImage"
+                && observation == FileTypeObservation.OtherOutsideImage && MemoryView.Range(Le.U64(scratch, 0), 1))
+            {
+                changed = true;
+                return null;
+            }
+            if (diagnose)
+                details = details with { SlotObservation = observation, ObservedTargetRva = null };
         }
         return details with { Rva = entry.Rva, VtableRva = entry.TableRva, SlotOffset = entry.SlotOffset, ExpectedTargetRva = entry.FunctionRva };
     }

@@ -230,6 +230,7 @@ internal sealed class CompanionPipe(CompanionOptions options, Func<string, Proce
     private readonly CompanionFrames frames = new();
     private NamedPipeClientStream? pipe;
     private Process? host;
+    private Task? outputRelay;
     private TriggerInputMonitor? input;
     private InputIssue inputUnavailable = InputIssue.Starting;
     // Nothing has been sent at startup; a pre-output baseline must not manufacture a release.
@@ -298,7 +299,8 @@ internal sealed class CompanionPipe(CompanionOptions options, Func<string, Proce
                 args = [.. args, index.ToString(CultureInfo.InvariantCulture)];
             if (options.DszOverride is string path)
                 args = [.. args, "--dsz-path", path];
-            host = ChildProcess.StartSelf(false, args);
+            host = ChildProcess.StartSelf(true, args);
+            outputRelay = RelayAsync(host.StandardOutput, Console.Out);
             await CompleteHandshakeAsync(owner.Backend, name, stop, s => stage = s, fixture: false);
         }
         catch (OperationCanceledException error) when (!stop.IsCancellationRequested)
@@ -309,6 +311,17 @@ internal sealed class CompanionPipe(CompanionOptions options, Func<string, Proce
         {
             throw new CompanionPipeException($"Companion output {stage} failed ({error.GetType().Name}).", error);
         }
+    }
+
+    internal static async Task RelayAsync(TextReader source, TextWriter output)
+    {
+        try
+        {
+            while (await source.ReadLineAsync() is string line)
+                await output.WriteLineAsync(line);
+            await output.FlushAsync();
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException) { }
     }
 
     private async Task CompleteHandshakeAsync(Backend backend, string name, CancellationToken stop,
@@ -392,6 +405,11 @@ internal sealed class CompanionPipe(CompanionOptions options, Func<string, Proce
             }
             catch (InvalidOperationException) when (host.HasExited) { }
             return 2;
+        }
+        if (outputRelay is not null)
+        {
+            try { await outputRelay.WaitAsync(deadline.Token); }
+            catch (OperationCanceledException) { Console.Error.WriteLine("Companion output summary timed out."); }
         }
         return failed ? 2 : host.ExitCode;
     }

@@ -23,6 +23,45 @@ public sealed class TelemetryExtensionTests
     private const ulong Hero = Player + FixtureGame.PlayerDataBaseAt + 0xc7;
 
     [Fact]
+    public void OnlyMappedHeroGetterBodyMayDiffer()
+    {
+        var fixture = new FixtureGame(actionCandidates: true);
+        var profile = fixture.Profile;
+        var trace = profile.ActionTrace!;
+        var table = profile.Layout.PlayerVtable with { AdditionalSlots = [new(0x178, 0x1170)] };
+        uint slot = table.Rva + 0x178;
+        var disk = fixture.DiskBytes;
+        BitConverter.GetBytes(0x140001170UL).CopyTo(disk, 0x400 + (int)slot - 0x2000);
+        fixture.PutPointer(fixture.ImageBase + slot, fixture.ImageBase + 0x1170);
+        var getter = new CalibrationAnchor(130, "getter", 0x1170, 20, Convert.ToHexString(SHA256.HashData(disk[0x370..0x384])));
+        profile = profile with { ActionTrace = trace with { Tables = [.. trace.Tables, table], Anchors = [.. trace.Anchors, getter] } };
+        VerifiedImage Verify() => ImageGate.Verify(new MemoryStream(disk), profile.Version,
+            profile with { Sha256 = Convert.ToHexString(SHA256.HashData(disk)) }).Image!;
+        var image = Verify();
+        var mapped = new MappedGame(image, fixture);
+        using var log = new StringWriter();
+        var reader = new ActionCandidateReader(mapped, image, Evidence.StaticCandidate, log);
+        ActionCandidatesReading Read() => reader.Read(Player, Player + FixtureGame.BagBaseAt,
+            EquipmentReader.Read(mapped.Memory, profile.Layout.Equipment, Player, Evidence.StaticCandidate));
+        fixture.PutByte(fixture.ImageBase + 0x1170, 0xe9);
+        fixture.PutPointer(fixture.ImageBase + slot, 0);
+        Assert.Equal("mappedAnchorMismatch", Read().Requests.Reason);
+        fixture.PutPointer(fixture.ImageBase + slot, fixture.ImageBase + 0x1170);
+        Assert.Empty(log.ToString());
+        for (byte id = 1; id <= 10; id++)
+        {
+            fixture.PutByte(Hero, id);
+            var action = Read();
+            Assert.Equal(Evidence.StaticCandidate, action.Requests.Evidence);
+            Assert.Equal(new HeroReading(Evidence.StaticCandidate, id, null), action.Hero);
+            Assert.Equal(Evidence.StaticCandidate, action.Skill!.Evidence);
+        }
+        Assert.Equal(ActionCandidateReader.GetterInfo + Environment.NewLine, log.ToString());
+        disk[0x370] = 0xe9;
+        Assert.Null(Verify().ActionTrace);
+    }
+
+    [Fact]
     public void HeroIdAcceptsOnlyKnownValuesAndMarksUnselected()
     {
         var fixture = new FixtureGame(actionCandidates: true);
@@ -240,6 +279,19 @@ public sealed class TelemetryExtensionTests
     }
 
     [Theory]
+    [InlineData(91)]
+    [InlineData(96)]
+    public void UnverifiedExtendedTypesStayUnknown(ushort type)
+    {
+        Assert.Null(WeaponClassReader.WeaponCategoryName(type));
+        var fixture = new FixtureGame(weaponClasses: true);
+        fixture.PutU16(MainRowType, type);
+        var hand = Classes(Sample(Bind(fixture))).MainHand;
+        Assert.Equal("unknown", hand.Category);
+        Assert.Equal("unrecognizedWepType", hand.Reason);
+    }
+
+    [Theory]
     [InlineData(0, "none")]
     [InlineData(51, "bow")]
     [InlineData(53, "greatbow")]
@@ -248,6 +300,13 @@ public sealed class TelemetryExtensionTests
     [InlineData(61, "sacredSeal")]
     [InlineData(67, "mediumShield")]
     [InlineData(69, "greatshield")]
+    [InlineData(88, "handToHand")]
+    [InlineData(89, "perfumeBottle")]
+    [InlineData(90, "thrustingShield")]
+    [InlineData(92, "backhandBlade")]
+    [InlineData(93, "lightGreatsword")]
+    [InlineData(94, "greatKatana")]
+    [InlineData(95, "beastClaw")]
     public void WeptypeNamesUseTheTwoByteParameterField(int rawType, string name)
     {
         var fixture = new FixtureGame(weaponClasses: true);
@@ -360,7 +419,7 @@ public sealed class TelemetryExtensionTests
     [InlineData(FixtureGame.ParamResource + 0x78, "resourceReadFailed")]
     [InlineData(FixtureGame.ParamFile + 0x78, "paramFileReadFailed")]
     [InlineData(Data - 0x10, "paramHeaderReadFailed")]
-    [InlineData(Index, "paramIndexReadFailed")]
+    [InlineData(Index, "paramIndexOrderReadFailed")]
     [InlineData(MainRowMotion, "weaponRowReadFailed")]
     public void ShortReadsNeverPublishAPartialClass(ulong address, string reason)
     {
@@ -370,6 +429,131 @@ public sealed class TelemetryExtensionTests
         Assert.Null(hands.MainHand.WepType);
         if (address == MainRowMotion)
             Assert.Equal("smallShield", hands.OffHand.Category);
+    }
+
+    private sealed class LargeParams : ITelemetryTarget
+    {
+        public readonly FixtureGame Fixture = new(weaponClasses: true);
+        private const ulong Start = 0x400000000;
+        private const ulong Payload = Start + 16;
+        private readonly byte[] bytes;
+        public ulong Order { get; }
+        public ulong DescriptorStart => Payload + 64;
+        public ulong? FailAt { get; set; }
+        public bool Short { get; set; }
+        public ulong ImageBase => Fixture.ImageBase;
+        public uint ImageSize => Fixture.ImageSize;
+        public TelemetryIssue CheckIdentity() => Fixture.CheckIdentity();
+
+        public LargeParams(ushort count)
+        {
+            int rows = 64 + count * 24;
+            int name = rows + count * FixtureGame.ParamRowSize;
+            int size = name + 32;
+            int order = (size + 15) & ~15;
+            Order = Payload + (uint)order;
+            bytes = new byte[16 + order + (count + 1) * 8];
+            Fixture.PutPointer(FixtureGame.ParamFile + 0x78, (ulong)size);
+            Fixture.PutPointer(FixtureGame.ParamFile + 0x80, Payload);
+            void Put(int offset, int value) => BitConverter.TryWriteBytes(bytes.AsSpan(16 + offset), value);
+            Put(-16, size);
+            Put(-12, count);
+            Put(8, 6 | count << 16);
+            Put(0x10, name);
+            Put(0x2c, 0x028500);
+            "EQUIP_PARAM_WEAPON_ST\0"u8.CopyTo(bytes.AsSpan(16 + name));
+            for (int i = 0; i < count; i++)
+            {
+                int row = rows + i * FixtureGame.ParamRowSize;
+                Put(64 + i * 24, i);
+                Put(72 + i * 24, row);
+                Put(order + i * 8, i);
+                Put(order + i * 8 + 4, i);
+                Put(row + 0x1a6, i == 1000 ? 50 : 65);
+            }
+            Put(order + count * 8, -1);
+            Put(order + count * 8 + 4, count);
+        }
+
+        public MemoryRead Read(ulong address, Span<byte> destination)
+        {
+            Assert.InRange(destination.Length, 1, PeImage.MaxHeaderSize);
+            if (address == FailAt)
+                return Short ? new(MemoryReadStatus.Complete, (ulong)destination.Length - 1)
+                    : new(MemoryReadStatus.Failed, 0, 299);
+            if (address < Start || address - Start >= (ulong)bytes.Length)
+                return Fixture.Read(address, destination);
+            bytes.AsSpan((int)(address - Start), destination.Length).CopyTo(destination);
+            return new(MemoryReadStatus.Complete, (ulong)destination.Length);
+        }
+    }
+
+    [Theory]
+    [InlineData(3000)]
+    [InlineData(8200)]
+    public void LargeWideTablesRespectNativeReadLimit(ushort count)
+    {
+        var target = new LargeParams(count);
+        var sampler = GameSampler.Bind(target.Fixture.VerifyDisk(), target, Evidence.StaticCandidate).Sampler!;
+        var classes = Classes(Sample(sampler));
+        Assert.Equal("lightBow", classes.MainHand.Category);
+        Assert.Equal("smallShield", classes.OffHand.Category);
+    }
+
+    [Theory]
+    [InlineData(3000, "descriptors", "paramIndexDescriptorsReadFailed", 6464, false)]
+    [InlineData(8200, "order", "paramIndexOrderReadFailed", 72, false)]
+    [InlineData(8200, "order", "paramIndexOrderReadFailed", 72, true)]
+    [InlineData(3000, "entry", "paramIndexEntryReadFailed", 8, false)]
+    public void IndexFailureIsSpecificAndDoesNotPublishPartialData(ushort count, string site, string reason,
+        int expected, bool partial)
+    {
+        var target = new LargeParams(count) { Short = partial };
+        var image = target.Fixture.VerifyDisk().Image!;
+        var mapped = new MappedGame(image, target);
+        using var log = new StringWriter();
+        var reader = new WeaponClassReader(mapped, image.WeaponTrace, Evidence.StaticCandidate, log);
+        var equipment = EquipmentReader.Read(mapped.Memory, image.Profile.Layout.Equipment, Player, Evidence.StaticCandidate).Values;
+        target.FailAt = site switch
+        {
+            "order" => target.Order + 65536,
+            "descriptors" => target.DescriptorStart + 65536,
+            _ => target.Order + 1000 * 8
+        };
+        var result = reader.Read(equipment);
+        Assert.Equal(reason, result.MainHand.Reason);
+        Assert.Null(result.MainHand.WepType);
+        if (site == "entry")
+            Assert.Equal(reason, reader.Read(equipment).MainHand.Reason);
+        target.FailAt = null;
+        var next = reader.Read(equipment);
+        if (site == "entry")
+            Assert.Equal("lightBow", next.MainHand.Category);
+        else
+            Assert.Equal("paramIndexUnverified", next.MainHand.Reason);
+        var line = Assert.Single(log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.StartsWith($"INFO ParamIndex read failed (site={site}, status={(partial ? "ByteCountMismatch" : "Failed")}, ", line);
+        Assert.Contains($"offset={(site == "entry" ? 0 : 65536)}, expected={expected}, actual={(partial ? expected - 1 : 0)}, winErr={(partial ? 0 : 299)}, rows={count}, indexCount={count}, descSize=24,", line);
+        Assert.Equal(line, PreflightCommand.SafeError(line));
+        Assert.DoesNotContain("0x", line);
+    }
+
+    [Fact]
+    public void ExternalRangeIsCheckedBeforeReadingAnyChunk()
+    {
+        var target = new FixtureGame();
+        var memory = new MemoryView(target, target.ImageBase, target.ImageSize);
+        int reads = target.ReadCount;
+        Assert.True(memory.ReadExternalDetailed(0, [], out var empty, out int offset));
+        Assert.True(empty.Complete);
+        Assert.Equal(0, offset);
+        var bytes = new byte[65537];
+        Assert.False(memory.ReadExternalDetailed(target.ImageBase - 65536, bytes, out var failure, out offset));
+        Assert.Equal(MemoryReadStatus.OutOfRange, failure.Status);
+        Assert.Equal(0, offset);
+        Assert.False(memory.ReadExternal(ulong.MaxValue - 1, bytes));
+        Assert.Equal(reads, target.ReadCount);
+        Assert.Equal(0x1010u, WindowsGame.ReaderAccess);
     }
 
     [Fact]
@@ -466,6 +650,101 @@ public sealed class TelemetryExtensionTests
         var file = NightreignBuild.TelemetryTrace(true, true).WeaponTrace!.Layout.FileType;
         Assert.Equal(0x32ec918u, file.Rva + 8);
         Assert.Contains(new VtableSlot(8, 0x12ff60), file.AdditionalSlots);
+    }
+
+    // The small fixture PE uses RVA 0x1050. Model the production slot only after its disk gate.
+    private static ImageVerification DestructorDisk(FixtureGame fixture)
+    {
+        var disk = fixture.VerifyDisk();
+        var image = disk.Image!;
+        var trace = image.WeaponTrace!;
+        var evidence = trace.Evidence;
+        var slots = evidence.VtableEntries.Select(slot => slot.TableRva == trace.Layout.FileType.Rva && slot.SlotOffset == 8
+            ? slot with { FunctionRva = 0x12ff60 } : slot).ToArray();
+        return disk with { Image = image with { WeaponTrace = trace with { Evidence = evidence with { VtableEntries = slots } } } };
+    }
+
+    [Fact]
+    public void ExternalDestructorPreservesCompanionTriggersAndPairedL1()
+    {
+        var fixture = new FixtureGame(calibration: true, weaponClasses: true, actionCandidates: true);
+        fixture.PutPointer(fixture.ImageBase + fixture.Profile.WeaponTrace!.Layout.FileType.Rva + 8, 0x7ff400056240);
+        fixture.PutU16(MainRowType, 7);
+        fixture.PutU16(Rows + 3 * FixtureGame.ParamRowSize + 0x1a6, 7);
+        var sampler = GameSampler.Bind(DestructorDisk(fixture), fixture, Evidence.StaticCandidate, requireMenu: true).Sampler!;
+        var equipment = Sample(sampler).Equipment;
+        Assert.Null(equipment.WeaponClasses!.Failures);
+        var policy = new CompanionPolicy(Evidence.StaticCandidate);
+        long now = 0;
+        CompanionDecision Step(ulong mask = 0, bool swing = false)
+        {
+            now += 40 * Monotonic.Millisecond;
+            return policy.Observe(CompanionPolicyTests.Reading(mask: mask, equipment: equipment, swing: swing),
+                new(GameplayState.Active, true, 0, 0), now, now);
+        }
+        Step();
+        var plan = Step(4).Triggers;
+        Assert.Equal(TriggerSetting.Resistance(4, 3), plan.Left);
+        Assert.Equal(TriggerSetting.Vibration(6, 5, 60), plan.Right);
+        Assert.Contains(CueKind.HeavyAttackColossal, Step(swing: true).Cues!);
+    }
+
+    [Fact]
+    public void DiskRejectsReplacedDestructorEvenWithMatchingHash()
+    {
+        var fixture = new FixtureGame(weaponClasses: true);
+        var disk = fixture.DiskBytes;
+        var file = fixture.Profile.WeaponTrace!.Layout.FileType;
+        disk[0x400 + file.Rva + 8 - 0x2000] ^= 1;
+        var result = ImageGate.Verify(new MemoryStream(disk), fixture.Profile.Version,
+            fixture.Profile with { Sha256 = Convert.ToHexString(SHA256.HashData(disk)) });
+        Assert.Null(result.Image!.WeaponTrace);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExternalDestructorRequiresAllOtherEvidenceAndReportsOnce(bool diagnose)
+    {
+        var fixture = new FixtureGame(weaponClasses: true);
+        var image = DestructorDisk(fixture).Image!;
+        var mapped = new MappedGame(image, fixture, diagnose);
+        var trace = image.WeaponTrace!;
+        var file = trace.Layout.FileType;
+        ulong table = fixture.ImageBase + file.Rva;
+        fixture.PutPointer(table + 8, 0x7ff400056240);
+        using var log = new StringWriter();
+        var reader = new WeaponClassReader(mapped, trace, Evidence.StaticCandidate, log);
+        WeaponClassesReading Read() => reader.Read(EquipmentReader.Read(mapped.Memory,
+            image.Profile.Layout.Equipment, Player, Evidence.StaticCandidate).Values);
+        Assert.NotNull(mapped.CheckGroup(trace.Evidence with { }));
+        foreach (ulong invalid in new[] { 0ul, image.Headers.PreferredBase + 0x12ff60, fixture.ImageBase + file.FirstFunction, ulong.MaxValue })
+        {
+            fixture.PutPointer(table + 8, invalid);
+            Assert.Equal("mappedAnchorMismatch", Read().MainHand.Reason);
+        }
+        int reads = 0;
+        fixture.PutPointer(table + 8, 0x7ff400056240);
+        fixture.BeforeRead = address =>
+        {
+            if (address == table + 8 && ++reads == 2)
+                fixture.PutPointer(address, 0x7ff400056250);
+        };
+        Assert.Equal("mappedAnchorMismatch", Read().MainHand.Reason);
+        fixture.BeforeRead = null;
+        fixture.PutPointer(table, 0x7ff400056240);
+        Assert.Equal("mappedAnchorMismatch", Read().MainHand.Reason);
+        fixture.PutPointer(table, fixture.ImageBase + file.FirstFunction);
+        fixture.ShortAt = fixture.ImageBase + FixtureGame.WeaponMarker;
+        Assert.Equal("mappedAnchorMismatch", Read().MainHand.Reason);
+        fixture.ShortAt = null;
+        fixture.PutByte(Data + FixtureGame.ParamTypeOffset, 0);
+        Assert.Equal("paramTypeMismatch", Read().MainHand.Reason);
+        Assert.Empty(log.ToString());
+        fixture.PutByte(Data + FixtureGame.ParamTypeOffset, (byte)'E');
+        Assert.Equal("lightBow", Read().MainHand.Category);
+        Assert.Null(Read().Failures);
+        Assert.Equal(WeaponClassReader.DestructorInfo + Environment.NewLine, log.ToString());
     }
 
     [Theory]
@@ -665,6 +944,12 @@ public sealed class TelemetryExtensionTests
         foreach (var probe in new[] { modules.HitStop, modules.Magic, modules.TimeAct, modules.SwordArts, modules.Skill })
             Assert.Contains(probe.Type, action.Tables);
         var live = NightreignBuild.CompanionTrace.ActionTrace!;
+        foreach (var definition in new[] { action, live })
+        {
+            Assert.Contains(definition.Anchors, a => a is { Index: 130, Rva: 0x66c320, Size: 20 });
+            Assert.Contains(definition.Tables, t => t.Rva == profile.Layout.PlayerVtable.Rva
+                && t.AdditionalSlots.Contains(new VtableSlot(0x178, 0x66c320)));
+        }
         Assert.Null(live.Layout.Modules);
         Assert.True(live.Layout.ExtendedRequests);
         Assert.Equal(modules.Skill, live.Layout.Skill);

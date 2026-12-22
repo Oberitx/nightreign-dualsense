@@ -78,7 +78,30 @@ internal sealed class MemoryView(ITelemetryTarget target, ulong imageBase, uint 
     public bool ExternalRange(ulong address, uint size) => Range(address, size) && OutsideImage(address, size);
 
     public bool ReadExternal(ulong address, Span<byte> bytes) =>
-        ExternalRange(address, (uint)bytes.Length) && ReadAddress(address, bytes).Complete;
+        ReadExternalDetailed(address, bytes, out _, out _);
+
+    public bool ReadExternalDetailed(ulong address, Span<byte> destination, out MemoryRead failure, out int failedOffset)
+    {
+        failedOffset = 0;
+        failure = new(MemoryReadStatus.OutOfRange);
+        if (!destination.IsEmpty && !ExternalRange(address, (uint)destination.Length))
+            return false;
+
+        for (int offset = 0; offset < destination.Length;)
+        {
+            int chunk = Math.Min(PeImage.MaxHeaderSize, destination.Length - offset);
+            var read = ReadAddress(address + (ulong)offset, destination.Slice(offset, chunk));
+            if (!read.Complete)
+            {
+                failure = read;
+                failedOffset = offset;
+                return false;
+            }
+            offset += chunk;
+        }
+        failure = new(MemoryReadStatus.Complete, (ulong)destination.Length);
+        return true;
+    }
 
     public TelemetryIssue ReadOwnedModule(ulong bag, uint slot, ulong player, uint ownerOffset,
         VtableDefinition table, out ulong module)

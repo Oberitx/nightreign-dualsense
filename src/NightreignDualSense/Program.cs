@@ -12,8 +12,10 @@ internal sealed record CommandOptions(int Port, Backend? RequestedBackend, int? 
     public const int DefaultPort = 6969;
     public static readonly string DefaultDsz = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"DSZ\dsz.exe");
-    public const string LegacyLocationFile = @"C:\Temp\DualSenseX\DualSenseXLocation.txt";
-    public const string LegacyPortFile = @"C:\Temp\DualSenseX\DualSenseX_PortNumber.txt";
+    private static readonly string LegacyDirectory = Path.Combine(
+        Path.GetPathRoot(Environment.SystemDirectory)!, "Temp", "DualSenseX");
+    public static readonly string LegacyLocationFile = Path.Combine(LegacyDirectory, "DualSenseXLocation.txt");
+    public static readonly string LegacyPortFile = Path.Combine(LegacyDirectory, "DualSenseX_PortNumber.txt");
     public int HoldMs => HoldOverride ?? Bench.DefaultHoldMs;
 
     public static CommandOptions? Parse(string[] args)

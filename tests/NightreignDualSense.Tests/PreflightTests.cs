@@ -7,6 +7,24 @@ namespace NightreignDualSense.Tests;
 
 public sealed class PreflightTests
 {
+    [Fact]
+    public void IndexDiagnosticsRequireExactFields()
+    {
+        const string line = "INFO ParamIndex read failed (site=order, status=Failed, offset=65536, expected=72, actual=0, winErr=299, rows=8200, indexCount=8200, descSize=24, fileSize=5772896, indexOffset=5772896, fmt=133, flags=2).";
+        Assert.Equal(line, PreflightCommand.SafeError(line));
+        Assert.Equal("[redacted]", PreflightCommand.SafeError(line + " extra"));
+        Assert.Equal("[redacted]", PreflightCommand.SafeError(line.Replace("order", "unknown")));
+        Assert.Equal("[redacted]", PreflightCommand.SafeError(line.Replace("299", "0x1234")));
+    }
+
+    [Fact]
+    public void OnlyExactDestructorNoticeIsSafe()
+    {
+        const string info = WeaponClassReader.DestructorInfo;
+        Assert.Equal(info, PreflightCommand.SafeError(info));
+        Assert.Equal("[redacted]", PreflightCommand.SafeError(info + " extra"));
+    }
+
     private static IEnumerable<string> Data(string mode, int hz = 120)
     {
         const string session = "11223344556677889900112233445566";

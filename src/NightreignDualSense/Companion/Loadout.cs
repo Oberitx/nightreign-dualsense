@@ -106,19 +106,21 @@ internal readonly record struct Loadout(HandStance? Stance, SelectedHand? Main, 
 
         return category switch
         {
-            "dagger" or "thrustingSword" or "fist" or "claw"
+            "dagger" or "thrustingSword" or "fist" or "claw" or "handToHand" or "backhandBlade"
                 => new(WeaponClass.VeryLight, TriggerSetting.Weapon(2, 5, 2)),
+            "perfumeBottle"
+                => new(WeaponClass.VeryLight, TriggerSetting.Resistance(3, 1)),
             "torch"
                 => new(WeaponClass.VeryLight, TriggerSetting.Normal),
-            "straightSword" or "curvedSword"
+            "straightSword" or "curvedSword" or "beastClaw"
                 => new(WeaponClass.Light, TriggerSetting.Resistance(4, 1)),
             "katana" or "twinblade" or "spear"
                 => new(WeaponClass.Light, TriggerSetting.Resistance(4, 2)),
-            "axe" or "hammer" or "flail" or "heavyThrustingSword"
+            "axe" or "hammer" or "flail" or "heavyThrustingSword" or "lightGreatsword" or "thrustingShield"
                 => new(WeaponClass.Medium, TriggerSetting.Resistance(3, 2)),
             "whip"
                 => new(WeaponClass.Heavy, TriggerSetting.Resistance(2, 1)),
-            "greatsword" or "curvedGreatsword" or "halberd" or "reaper"
+            "greatsword" or "curvedGreatsword" or "halberd" or "reaper" or "greatKatana"
                 => new(WeaponClass.Heavy, TriggerSetting.Resistance(5, 3)),
             "greataxe" or "greatHammer" or "greatSpear"
                 => new(WeaponClass.Heavy, TriggerSetting.Resistance(4, 3)),
